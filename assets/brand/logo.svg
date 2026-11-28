@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1164 512" width="1164" height="512">
+  <defs>
+    <linearGradient id="bubble" x1="24" y1="24" x2="488" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bubble)" d="M120 24h272a96 96 0 0 1 96 96v152a96 96 0 0 1-96 96H232l-120 120 16-120h-8a96 96 0 0 1-96-96V120a96 96 0 0 1 96-96z"/>
+  <g fill="#fff">
+    <rect x="100" y="152" width="40" height="88" rx="20"/>
+    <rect x="168" y="108" width="40" height="176" rx="20"/>
+    <rect x="236" y="72" width="40" height="248" rx="20"/>
+    <rect x="304" y="120" width="40" height="152" rx="20"/>
+    <rect x="372" y="144" width="40" height="104" rx="20"/>
+  </g>
+  <!-- currentColor: dark on the light logo, light on dark_logo. -->
+  <text x="560" y="300" fill="currentColor" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="220" font-weight="700">Tonic</text>
+</svg>

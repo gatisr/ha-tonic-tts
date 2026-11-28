@@ -1,0 +1,9 @@
+# Home Assistant's own test package pins the matching homeassistant release.
+pytest-homeassistant==2026.11.3
+pytest-cov==7.1.0
+mypy==2.4.1
+ruff==0.17.6
+
+# Requirements of the core integrations this one loads (tts -> ffmpeg).
+ha-ffmpeg==3.2.2
+mutagen==1.48.1

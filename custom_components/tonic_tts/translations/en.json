@@ -1,0 +1,216 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to a Supertonic server",
+        "description": "Home Assistant checks that the server answers and loads its voices.",
+        "data": {
+          "url": "Server URL"
+        },
+        "data_description": {
+          "url": "Where `supertonic serve` listens, including http://, for example http://tonic.local:7788."
+        }
+      },
+      "reconfigure": {
+        "title": "Server",
+        "description": "Where the server runs. Home Assistant checks the new address before saving, and the speakers stay. Speakers are added and edited on the integration page.",
+        "data": {
+          "url": "Server URL"
+        },
+        "data_description": {
+          "url": "Where `supertonic serve` listens, including http://, for example http://tonic.local:7788."
+        }
+      },
+      "speaker": {
+        "title": "Speaker",
+        "description": "A speaker is one voice with its own language and speed, and becomes its own text-to-speech entity. You can add more speakers later.\n\nBefore anything is saved, you hear a sample.",
+        "data": {
+          "name": "Name",
+          "voice": "Voice",
+          "language": "Default language",
+          "steps": "Quality steps",
+          "speed": "Speed"
+        },
+        "data_description": {
+          "name": "What the speaker is called in Home Assistant, for example Narrator. Leave empty to use the voice and language, for example M1 (lv).",
+          "voice": "A built-in voice (M1-M5, F1-F5) or one imported on the server.",
+          "language": "Used when a call does not name a language. Assist always passes the language of its pipeline.",
+          "steps": "More steps sound slightly better and take longer.",
+          "speed": "1.0 is normal speed."
+        },
+        "sections": {
+          "fallback": {
+            "name": "Fallback engine (optional)",
+            "description": "When the server does not answer, this engine speaks for the speaker. Leave empty and calls fail with an error while the server is down.",
+            "data": {
+              "fallback_engine": "Engine"
+            },
+            "data_description": {
+              "fallback_engine": "Any text-to-speech entity except a Tonic speaker, for example Piper, Edge TTS or Home Assistant Cloud. Its language and voice are chosen next."
+            }
+          }
+        }
+      },
+      "listen": {
+        "title": "Listen",
+        "description": "This is how {name} sounds:\n\n{player}",
+        "menu_options": {
+          "save": "Save",
+          "speaker": "Change settings"
+        },
+        "menu_option_descriptions": {
+          "save": "Keep this speaker as it is.",
+          "speaker": "Back to the form with your choices, to try another voice, language or speed."
+        }
+      },
+      "listen_failed": {
+        "title": "Listen",
+        "description": "No sample could be played: {reason}\n\nIf the server refused the settings, change them. If it is only down for a moment, you can still save {name}.",
+        "menu_options": {
+          "save": "Save",
+          "speaker": "Change settings"
+        },
+        "menu_option_descriptions": {
+          "save": "Save the speaker without hearing it.",
+          "speaker": "Back to the form with your choices, to try again."
+        }
+      },
+      "fallback": {
+        "title": "Fallback language",
+        "description": "The language {engine} speaks for this speaker. One matching the speaker's language is suggested.",
+        "data": {
+          "fallback_language": "Language"
+        }
+      },
+      "fallback_voice": {
+        "title": "Fallback voice",
+        "description": "The voice {engine} uses for this speaker.",
+        "data": {
+          "fallback_voice": "Voice"
+        },
+        "data_description": {
+          "fallback_voice": "Leave empty to use the engine's default voice."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the server. Check the URL and that it is running.",
+      "fallback_not_found": "This engine is not loaded right now. Enable or reload it, or pick another one.",
+      "already_configured": "Another entry already uses this server.",
+      "voice_required": "Enter a voice."
+    },
+    "abort": {
+      "already_configured": "This server is already set up. Add speakers to it from its integration page.",
+      "fallback_not_found": "The fallback engine is no longer loaded. Start again and pick another one.",
+      "reconfigure_successful": "The server URL was updated."
+    }
+  },
+  "config_subentries": {
+    "speaker": {
+      "entry_type": "Speaker",
+      "initiate_flow": {
+        "user": "Add speaker",
+        "reconfigure": "Edit speaker"
+      },
+      "step": {
+        "speaker": {
+          "title": "Speaker",
+          "description": "A speaker is one voice with its own language and speed, and becomes its own text-to-speech entity.\n\nBefore anything is saved, you hear a sample.",
+          "data": {
+            "name": "Name",
+            "voice": "Voice",
+            "language": "Default language",
+            "steps": "Quality steps",
+            "speed": "Speed"
+          },
+          "data_description": {
+            "name": "What the speaker is called in Home Assistant, for example Narrator. Leave empty to use the voice and language, for example M1 (lv).",
+            "voice": "A built-in voice (M1-M5, F1-F5) or one imported on the server.",
+            "language": "Used when a call does not name a language. Assist always passes the language of its pipeline.",
+            "steps": "More steps sound slightly better and take longer.",
+            "speed": "1.0 is normal speed."
+          },
+          "sections": {
+            "fallback": {
+              "name": "Fallback engine (optional)",
+              "description": "When the server does not answer, this engine speaks for the speaker. Leave empty and calls fail with an error while the server is down.",
+              "data": {
+                "fallback_engine": "Engine"
+              },
+              "data_description": {
+                "fallback_engine": "Any text-to-speech entity except a Tonic speaker, for example Piper, Edge TTS or Home Assistant Cloud. Its language and voice are chosen next."
+              }
+            }
+          }
+        },
+        "listen": {
+          "title": "Listen",
+          "description": "This is how {name} sounds:\n\n{player}",
+          "menu_options": {
+            "save": "Save",
+            "speaker": "Change settings"
+          },
+          "menu_option_descriptions": {
+            "save": "Keep this speaker as it is.",
+            "speaker": "Back to the form with your choices, to try another voice, language or speed."
+          }
+        },
+        "listen_failed": {
+          "title": "Listen",
+          "description": "No sample could be played: {reason}\n\nIf the server refused the settings, change them. If it is only down for a moment, you can still save {name}.",
+          "menu_options": {
+            "save": "Save",
+            "speaker": "Change settings"
+          },
+          "menu_option_descriptions": {
+            "save": "Save the speaker without hearing it.",
+            "speaker": "Back to the form with your choices, to try again."
+          }
+        },
+        "fallback": {
+          "title": "Fallback language",
+          "description": "The language {engine} speaks for this speaker. One matching the speaker's language is suggested.",
+          "data": {
+            "fallback_language": "Language"
+          }
+        },
+        "fallback_voice": {
+          "title": "Fallback voice",
+          "description": "The voice {engine} uses for this speaker.",
+          "data": {
+            "fallback_voice": "Voice"
+          },
+          "data_description": {
+            "fallback_voice": "Leave empty to use the engine's default voice."
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "The speaker was updated.",
+        "entry_not_loaded": "The server entry is not loaded. Enable or reload it first.",
+        "fallback_not_found": "The fallback engine is no longer loaded. Start again and pick another one."
+      },
+      "error": {
+        "fallback_not_found": "This engine is not loaded right now. Enable or reload it, or pick another one.",
+        "voice_required": "Enter a voice."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "fallback_active": {
+        "name": "Fallback active"
+      }
+    }
+  },
+  "issues": {
+    "fallback_active": {
+      "title": "{name}: the fallback engine is speaking",
+      "description": "The server could not produce audio, so {engine} is speaking instead. This clears itself once the server speaks again (checked every minute).\n\nReason: {reason}"
+    },
+    "fallback_missing": {
+      "title": "{name}: a fallback engine is gone",
+      "description": "The fallback engine of {speakers} no longer exists, so while the server cannot speak they get an error instead. Edit those speakers and pick another engine, or clear the fallback."
+    }
+  }
+}

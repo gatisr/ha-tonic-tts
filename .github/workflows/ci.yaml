@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly against the newest Home Assistant, to hear about breakage before users do.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+
+      - name: Install
+        run: pip install -r requirements_test.txt
+
+      - name: Use the newest Home Assistant
+        if: github.event_name == 'schedule'
+        run: pip install --upgrade pytest-homeassistant
+
+      - name: Lint
+        run: ruff check --output-format=github .
+
+      - name: Format
+        run: ruff format --check .
+
+      - name: Types
+        run: mypy custom_components/tonic_tts
+
+      - name: Tests
+        run: pytest --cov --cov-report=term-missing

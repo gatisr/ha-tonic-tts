@@ -1,0 +1,216 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Savienot ar Supertonic serveri",
+        "description": "Home Assistant pārbaudīs, vai serveris atbild, un ielādēs tā balsis.",
+        "data": {
+          "url": "Servera adrese"
+        },
+        "data_description": {
+          "url": "Kur klausās `supertonic serve`, ar http:// sākumā, piemēram, http://tonic.local:7788."
+        }
+      },
+      "reconfigure": {
+        "title": "Serveris",
+        "description": "Kur darbojas serveris. Home Assistant pārbauda jauno adresi pirms saglabāšanas, un runātāji paliek. Runātājus pievieno un labo integrācijas lapā.",
+        "data": {
+          "url": "Servera adrese"
+        },
+        "data_description": {
+          "url": "Kur klausās `supertonic serve`, ar http:// sākumā, piemēram, http://tonic.local:7788."
+        }
+      },
+      "speaker": {
+        "title": "Runātājs",
+        "description": "Runātājs ir viena balss ar savu valodu un ātrumu, un tas kļūst par atsevišķu runas sintēzes (TTS) entītiju. Vēlāk var pievienot vairāk runātāju.\n\nPirms kaut kas tiek saglabāts, tiks atskaņots paraugs.",
+        "data": {
+          "name": "Nosaukums",
+          "voice": "Balss",
+          "language": "Noklusējuma valoda",
+          "steps": "Kvalitātes soļi",
+          "speed": "Ātrums"
+        },
+        "data_description": {
+          "name": "Runātāja nosaukums Home Assistant, piemēram, Diktors. Atstājiet tukšu, lai lietotu balsi un valodu, piemēram, M1 (lv).",
+          "voice": "Iebūvēta balss (M1-M5, F1-F5) vai serverī importēta.",
+          "language": "Tiek lietota, ja izsaukumā valoda nav norādīta. Assist vienmēr nodod sava balss asistenta valodu.",
+          "steps": "Vairāk soļu skan nedaudz labāk, bet aizņem ilgāku laiku.",
+          "speed": "1.0 ir parasts ātrums."
+        },
+        "sections": {
+          "fallback": {
+            "name": "Rezerves dzinējs (neobligāts)",
+            "description": "Ja serveris neatbild, šis dzinējs runā runātāja vietā. Ja atstāsiet tukšu, izsaukumi neizdosies ar kļūdu, kamēr serveris nav pieejams.",
+            "data": {
+              "fallback_engine": "Dzinējs"
+            },
+            "data_description": {
+              "fallback_engine": "Jebkura runas sintēzes (TTS) entītija, izņemot Tonic runātāju, piemēram, Piper, Edge TTS vai Home Assistant Cloud. Tā valodu un balsi izvēlas tālāk."
+            }
+          }
+        }
+      },
+      "listen": {
+        "title": "Noklausīties",
+        "description": "Tā skan {name}:\n\n{player}",
+        "menu_options": {
+          "save": "Saglabāt",
+          "speaker": "Mainīt iestatījumus"
+        },
+        "menu_option_descriptions": {
+          "save": "Paturēt šo runātāju tādu, kāds tas ir.",
+          "speaker": "Atpakaļ uz formu ar jūsu izvēlēm, lai izmēģinātu citu balsi, valodu vai ātrumu."
+        }
+      },
+      "listen_failed": {
+        "title": "Noklausīties",
+        "description": "Paraugu neizdevās atskaņot: {reason}\n\nJa serveris noraidīja iestatījumus, mainiet tos. Ja serveris ir nepieejams tikai uz brīdi, {name} tomēr var saglabāt.",
+        "menu_options": {
+          "save": "Saglabāt",
+          "speaker": "Mainīt iestatījumus"
+        },
+        "menu_option_descriptions": {
+          "save": "Saglabāt runātāju, to nenoklausoties.",
+          "speaker": "Atpakaļ uz formu ar jūsu izvēlēm, lai mēģinātu vēlreiz."
+        }
+      },
+      "fallback": {
+        "title": "Rezerves valoda",
+        "description": "Valoda, kurā {engine} runā šī runātāja vietā. Ieteikta tā, kas atbilst runātāja valodai.",
+        "data": {
+          "fallback_language": "Valoda"
+        }
+      },
+      "fallback_voice": {
+        "title": "Rezerves balss",
+        "description": "Balss, ko {engine} lieto šī runātāja vietā.",
+        "data": {
+          "fallback_voice": "Balss"
+        },
+        "data_description": {
+          "fallback_voice": "Atstājiet tukšu, lai lietotu dzinēja noklusējuma balsi."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Neizdevās sasniegt serveri. Pārbaudiet adresi un vai serveris darbojas.",
+      "fallback_not_found": "Šis dzinējs pašlaik nav ielādēts. Ieslēdziet vai pārlādējiet to, vai arī izvēlieties citu.",
+      "already_configured": "Šo serveri jau lieto cits ieraksts.",
+      "voice_required": "Norādiet balsi."
+    },
+    "abort": {
+      "already_configured": "Šis serveris jau ir pievienots. Pievienojiet tam runātājus integrācijas lapā.",
+      "fallback_not_found": "Rezerves dzinējs vairs nav ielādēts. Sāciet no jauna un izvēlieties citu.",
+      "reconfigure_successful": "Servera adrese atjaunināta."
+    }
+  },
+  "config_subentries": {
+    "speaker": {
+      "entry_type": "Runātājs",
+      "initiate_flow": {
+        "user": "Pievienot runātāju",
+        "reconfigure": "Labot runātāju"
+      },
+      "step": {
+        "speaker": {
+          "title": "Runātājs",
+          "description": "Runātājs ir viena balss ar savu valodu un ātrumu, un tas kļūst par atsevišķu runas sintēzes (TTS) entītiju.\n\nPirms kaut kas tiek saglabāts, tiks atskaņots paraugs.",
+          "data": {
+            "name": "Nosaukums",
+            "voice": "Balss",
+            "language": "Noklusējuma valoda",
+            "steps": "Kvalitātes soļi",
+            "speed": "Ātrums"
+          },
+          "data_description": {
+            "name": "Runātāja nosaukums Home Assistant, piemēram, Diktors. Atstājiet tukšu, lai lietotu balsi un valodu, piemēram, M1 (lv).",
+            "voice": "Iebūvēta balss (M1-M5, F1-F5) vai serverī importēta.",
+            "language": "Tiek lietota, ja izsaukumā valoda nav norādīta. Assist vienmēr nodod sava balss asistenta valodu.",
+            "steps": "Vairāk soļu skan nedaudz labāk, bet aizņem ilgāku laiku.",
+            "speed": "1.0 ir parasts ātrums."
+          },
+          "sections": {
+            "fallback": {
+              "name": "Rezerves dzinējs (neobligāts)",
+              "description": "Ja serveris neatbild, šis dzinējs runā runātāja vietā. Ja atstāsiet tukšu, izsaukumi neizdosies ar kļūdu, kamēr serveris nav pieejams.",
+              "data": {
+                "fallback_engine": "Dzinējs"
+              },
+              "data_description": {
+                "fallback_engine": "Jebkura runas sintēzes (TTS) entītija, izņemot Tonic runātāju, piemēram, Piper, Edge TTS vai Home Assistant Cloud. Tā valodu un balsi izvēlas tālāk."
+              }
+            }
+          }
+        },
+        "listen": {
+          "title": "Noklausīties",
+          "description": "Tā skan {name}:\n\n{player}",
+          "menu_options": {
+            "save": "Saglabāt",
+            "speaker": "Mainīt iestatījumus"
+          },
+          "menu_option_descriptions": {
+            "save": "Paturēt šo runātāju tādu, kāds tas ir.",
+            "speaker": "Atpakaļ uz formu ar jūsu izvēlēm, lai izmēģinātu citu balsi, valodu vai ātrumu."
+          }
+        },
+        "listen_failed": {
+          "title": "Noklausīties",
+          "description": "Paraugu neizdevās atskaņot: {reason}\n\nJa serveris noraidīja iestatījumus, mainiet tos. Ja serveris ir nepieejams tikai uz brīdi, {name} tomēr var saglabāt.",
+          "menu_options": {
+            "save": "Saglabāt",
+            "speaker": "Mainīt iestatījumus"
+          },
+          "menu_option_descriptions": {
+            "save": "Saglabāt runātāju, to nenoklausoties.",
+            "speaker": "Atpakaļ uz formu ar jūsu izvēlēm, lai mēģinātu vēlreiz."
+          }
+        },
+        "fallback": {
+          "title": "Rezerves valoda",
+          "description": "Valoda, kurā {engine} runā šī runātāja vietā. Ieteikta tā, kas atbilst runātāja valodai.",
+          "data": {
+            "fallback_language": "Valoda"
+          }
+        },
+        "fallback_voice": {
+          "title": "Rezerves balss",
+          "description": "Balss, ko {engine} lieto šī runātāja vietā.",
+          "data": {
+            "fallback_voice": "Balss"
+          },
+          "data_description": {
+            "fallback_voice": "Atstājiet tukšu, lai lietotu dzinēja noklusējuma balsi."
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Runātājs atjaunināts.",
+        "entry_not_loaded": "Servera ieraksts nav ielādēts. Vispirms ieslēdziet vai pārlādējiet to.",
+        "fallback_not_found": "Rezerves dzinējs vairs nav ielādēts. Sāciet no jauna un izvēlieties citu."
+      },
+      "error": {
+        "fallback_not_found": "Šis dzinējs pašlaik nav ielādēts. Ieslēdziet vai pārlādējiet to, vai arī izvēlieties citu.",
+        "voice_required": "Norādiet balsi."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "fallback_active": {
+        "name": "Rezerves dzinējs aktīvs"
+      }
+    }
+  },
+  "issues": {
+    "fallback_active": {
+      "title": "{name}: runā rezerves dzinējs",
+      "description": "Serveris nevarēja sagatavot audio, tāpēc tā vietā runā {engine}. Tas izzudīs pats, tiklīdz serveris atkal runās (pārbaude notiek ik minūti).\n\nIemesls: {reason}"
+    },
+    "fallback_missing": {
+      "title": "{name}: rezerves dzinējs vairs nepastāv",
+      "description": "Runātāju {speakers} rezerves dzinējs vairs nepastāv, tāpēc, kamēr serveris nevar runāt, to izsaukumi beigsies ar kļūdu. Labojiet šos runātājus un izvēlieties citu dzinēju vai noņemiet rezerves dzinēju."
+    }
+  }
+}

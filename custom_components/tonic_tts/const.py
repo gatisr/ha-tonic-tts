@@ -1,0 +1,78 @@
+"""Constants for the Tonic TTS integration."""
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "tonic_tts"
+
+CONF_VOICE: Final = "voice"
+CONF_STEPS: Final = "steps"
+CONF_SPEED: Final = "speed"
+
+# One config entry is one server; each speaker on it (a voice with its own
+# language and speed) is a config subentry with its own tts.* entity.
+SUBENTRY_SPEAKER: Final = "speaker"
+
+# Each speaker may name another tts.* entity to speak for it when the server
+# does not answer, in a language that matches its own. No engine means no
+# fallback: the caller gets the error, which is right when a missed
+# announcement is better than one in the wrong voice.
+SECTION_FALLBACK: Final = "fallback"
+CONF_FALLBACK_ENGINE: Final = "fallback_engine"
+CONF_FALLBACK_LANGUAGE: Final = "fallback_language"
+CONF_FALLBACK_VOICE: Final = "fallback_voice"
+
+DEFAULT_VOICE: Final = "M1"
+DEFAULT_LANGUAGE: Final = "en"
+DEFAULT_STEPS: Final = 10
+DEFAULT_SPEED: Final = 1.0
+
+# The server's own validation limits; anything outside them is a 422.
+STEPS_MIN: Final = 1
+STEPS_MAX: Final = 100
+SPEED_MIN: Final = 0.7
+SPEED_MAX: Final = 2.0
+
+# Languages of the Supertonic 3 model. The server also accepts "na" (unknown
+# language), which is not a language code Home Assistant can offer.
+SUPPORTED_LANGUAGES: Final = [
+    "ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr",
+    "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "nl", "pl",
+    "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi",
+]  # fmt: skip
+
+# The server synthesises roughly 3 s of speech per sentence. A very long
+# message would sit in the request until Home Assistant gives up, so it is
+# truncated instead: the start of an announcement is the part that matters.
+MAX_CHARS: Final = 1200
+
+# aiohttp would wait 300 s; a caller waiting for an announcement gives up long
+# before that. A host that is off fails on connect, so the fallback starts soon.
+REQUEST_TIMEOUT: Final = 45
+HEALTH_TIMEOUT: Final = 10
+CONNECT_TIMEOUT: Final = 5
+
+# How often the server is tried again while the fallback speaks for it.
+RETRY_INTERVAL: Final = timedelta(minutes=1)
+
+# A repair issue is raised while the fallback is in use, because a warning in
+# the log is only found by someone who already suspects something is wrong.
+ISSUE_FALLBACK_ACTIVE: Final = "fallback_active"
+# And one while a speaker's fallback engine no longer exists.
+ISSUE_FALLBACK_MISSING: Final = "fallback_missing"
+
+# The reason is shown in a repair card and a state attribute, neither of which
+# is a good place for a traceback-sized string.
+MAX_REASON_CHARS: Final = 200
+
+DOCS_FALLBACK_URL: Final = "https://github.com/gatisr/ha-tonic-tts#fallback-engine"
+
+
+def fallback_issue_id(entry_id: str) -> str:
+    """Repair issue id for an entry whose fallback is in use."""
+    return f"{ISSUE_FALLBACK_ACTIVE}_{entry_id}"
+
+
+def signal_fallback_changed(entry_id: str) -> str:
+    """Dispatcher signal sent when an entry's fallback state changes."""
+    return f"{DOMAIN}_fallback_changed_{entry_id}"

@@ -1,0 +1,50 @@
+# Tool configuration only; the integration's version lives in manifest.json.
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+  "A", "ASYNC", "B", "BLE", "C4", "D", "E", "F", "FLY", "G", "I", "LOG", "N",
+  "PERF", "PIE", "PL", "PT", "PTH", "RET", "RSE", "RUF", "S", "SIM", "SLF",
+  "T20", "TRY", "UP", "W",
+]  # fmt: skip
+ignore = [
+  "D203",    # conflicts with D211
+  "D213",    # conflicts with D212
+  "E501",    # line length is the formatter's job
+  "PLR0913", # entity and flow signatures are given by Home Assistant
+  "PLR2004", # HTTP status codes and versions read better as numbers
+  "RUF012",  # Home Assistant's _attr_* class attributes are plain lists
+  "TRY003",  # error messages are written where they are raised
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Fixtures are described as nouns, and pytest injects them positionally.
+"tests/**" = ["D401", "PLR0917", "S101"]
+
+[tool.ruff.lint.isort]
+# Same grouping as Home Assistant core: homeassistant imports get their own block.
+known-first-party = ["homeassistant"]
+force-sort-within-sections = true
+combine-as-imports = true
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["custom_components"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true

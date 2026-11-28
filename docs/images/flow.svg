@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 340" width="1000" height="340" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>How a message is spoken: the server first, the fallback engine only if it does not answer</title>
+  <style>
+    .box { fill: #F8FAFC; stroke: #CBD5E1; stroke-width: 1.5; }
+    .t { fill: #0F172A; font-size: 15px; font-weight: 600; }
+    .s { fill: #475569; font-size: 12.5px; }
+    .edge { stroke: #64748B; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    .label { fill: #475569; font-size: 12.5px; font-weight: 600; }
+    .ok { fill: #ECFDF5; stroke: #10B981; }
+    .warn { fill: #FFFBEB; stroke: #F59E0B; }
+    .err { fill: #FEF2F2; stroke: #EF4444; }
+    .tip { fill: #64748B; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #1E293B; stroke: #475569; }
+      .t { fill: #F1F5F9; }
+      .s, .label { fill: #CBD5E1; }
+      .edge { stroke: #94A3B8; }
+      .tip { fill: #94A3B8; }
+      .ok { fill: #064E3B; stroke: #34D399; }
+      .warn { fill: #451A03; stroke: #FBBF24; }
+      .err { fill: #450A0A; stroke: #F87171; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="tip" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+
+  <!-- Callers -->
+  <rect class="box" x="10" y="140" width="170" height="60" rx="10"/>
+  <text class="t" x="95" y="166" text-anchor="middle">tts.speak</text>
+  <text class="s" x="95" y="186" text-anchor="middle">Assist · automations · UI</text>
+
+  <!-- The entity -->
+  <rect class="box" x="225" y="140" width="175" height="60" rx="10"/>
+  <text class="t" x="312" y="166" text-anchor="middle">Tonic entity</text>
+  <text class="s" x="312" y="186" text-anchor="middle">tts.tonic_…</text>
+
+  <!-- The question -->
+  <path class="box" d="M545 115L635 170L545 225L455 170z"/>
+  <text class="t" x="545" y="166" text-anchor="middle">Server</text>
+  <text class="t" x="545" y="184" text-anchor="middle">answers?</text>
+
+  <!-- Outcomes -->
+  <rect class="box ok" x="760" y="15" width="230" height="70" rx="10"/>
+  <text class="t" x="875" y="42" text-anchor="middle">Server voice</text>
+  <text class="s" x="875" y="63" text-anchor="middle">repair card and sensor clear</text>
+
+  <rect class="box warn" x="760" y="135" width="230" height="70" rx="10"/>
+  <text class="t" x="875" y="162" text-anchor="middle">Fallback engine speaks</text>
+  <text class="s" x="875" y="183" text-anchor="middle">repair card · sensor on · attributes</text>
+
+  <rect class="box err" x="760" y="255" width="230" height="70" rx="10"/>
+  <text class="t" x="875" y="282" text-anchor="middle">Error to the caller</text>
+  <text class="s" x="875" y="303" text-anchor="middle">nothing is spoken</text>
+
+  <!-- Edges -->
+  <path class="edge" d="M180 170H221"/>
+  <path class="edge" d="M400 170H451"/>
+  <path class="edge" d="M545 115V50H756"/>
+  <path class="edge" d="M635 170H756"/>
+  <path class="edge" d="M545 225V290H756"/>
+  <text class="label" x="555" y="42">yes</text>
+  <text class="label" x="642" y="160">no, fallback on</text>
+  <text class="label" x="555" y="282">no, fallback off</text>
+</svg>

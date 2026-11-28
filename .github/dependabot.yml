@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # requirements_test.txt: pytest-homeassistant (and with it Home Assistant), ruff, mypy.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

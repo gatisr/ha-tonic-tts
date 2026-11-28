@@ -1,0 +1,62 @@
+name: Release
+
+# Push a tag like 1.0.0 (no "v": it must equal the manifest version, which the
+# Marketplace compares against). Everything else happens here.
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  version:
+    name: Tag matches manifest and changelog
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          version=$(jq -r .version custom_components/tonic_tts/manifest.json)
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json version $version"
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $version"
+            exit 1
+          fi
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yaml
+    permissions:
+      contents: read
+
+  validate:
+    needs: version
+    uses: ./.github/workflows/validate.yaml
+    permissions:
+      contents: read
+
+  release:
+    needs: [ci, validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$GITHUB_REF_NAME" '
+            /^## \[/ { p = index($0, "[" v "]") > 0; next }
+            /^\[[^]]+\]: / { next }
+            p
+          ' CHANGELOG.md > notes.md
+          test -s notes.md
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
