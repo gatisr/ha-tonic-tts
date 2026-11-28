@@ -85,7 +85,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TonicConfigEntry) -> boo
         identifiers={(DOMAIN, entry.entry_id)},
         entry_type=dr.DeviceEntryType.SERVICE,
         name=entry.title,
-        manufacturer="Supertone",
+        manufacturer="gatisr/ha-tonic-tts",
         configuration_url=f"{url.rstrip('/')}/docs",
         **known,
     )
