@@ -8,7 +8,7 @@
           "url": "Servera adrese"
         },
         "data_description": {
-          "url": "Kur klausās `supertonic serve`, ar http:// sākumā, piemēram, http://tonic.local:7788."
+          "url": "Kur klausās `supertonic serve`, ar http:// sākumā, piemēram, {example_url}."
         }
       },
       "reconfigure": {
@@ -18,7 +18,7 @@
           "url": "Servera adrese"
         },
         "data_description": {
-          "url": "Kur klausās `supertonic serve`, ar http:// sākumā, piemēram, http://tonic.local:7788."
+          "url": "Kur klausās `supertonic serve`, ar http:// sākumā, piemēram, {example_url}."
         }
       },
       "speaker": {

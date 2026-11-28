@@ -77,6 +77,7 @@ from .const import (
 from .preview import async_create_preview
 
 URL_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
+EXAMPLE_URL = "http://tonic.local:7788"
 
 # What a speaker subentry stores; the fallback keys only when it has one.
 SPEAKER_KEYS = (
@@ -433,6 +434,7 @@ class TonicTTSConfigFlow(_SpeakerSteps, ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
+            description_placeholders={"example_url": EXAMPLE_URL},
             errors=errors,
         )
 
@@ -462,6 +464,7 @@ class TonicTTSConfigFlow(_SpeakerSteps, ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(
                 schema, user_input or entry.data
             ),
+            description_placeholders={"example_url": EXAMPLE_URL},
             errors=errors,
         )
 

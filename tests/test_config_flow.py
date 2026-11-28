@@ -69,6 +69,9 @@ async def _start_user_flow(hass: HomeAssistant) -> dict[str, Any]:
         DOMAIN, context={"source": SOURCE_USER}
     )
     assert result["step_id"] == "user"
+    assert result["description_placeholders"] == {
+        "example_url": "http://tonic.local:7788"
+    }
     return result
 
 
@@ -581,6 +584,9 @@ async def test_reconfigure_server_url(
 
     result = await config_entry.start_reconfigure_flow(hass)
     assert _suggested(result) == {CONF_URL: URL}
+    assert result["description_placeholders"] == {
+        "example_url": "http://tonic.local:7788"
+    }
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_URL: f"{OTHER_URL}/"}
     )
