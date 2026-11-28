@@ -153,7 +153,8 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
     # The entity is its speaker's device, named "Tonic <speaker>". The
     # unique id is the subentry id, so renaming the speaker never changes the
     # entity id automations point at.
-    _attr_name = None
+    # The media browser sorts by entity.name, not the device's friendly name.
+    _attr_has_entity_name = False
     _attr_supported_languages = SUPPORTED_LANGUAGES
     _attr_supported_options = [ATTR_VOICE, CONF_STEPS, CONF_SPEED]
 
@@ -161,6 +162,7 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
         """Initialise the entity from its speaker subentry."""
         super().__init__(entry)
         self._speaker = speaker.data
+        self._attr_name = f"Tonic {speaker.title}"
         self._attr_unique_id = speaker.subentry_id
         self._attr_default_language = speaker.data[CONF_LANGUAGE]
         # As default options, the speaker's settings are part of Home
@@ -175,8 +177,8 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, speaker.subentry_id)},
             entry_type=DeviceEntryType.SERVICE,
-            name=f"Tonic {speaker.title}",
-            manufacturer="Supertone",
+            name=self._attr_name,
+            manufacturer="gatisr/ha-tonic-tts",
             model=f"Voice {speaker.data[CONF_VOICE]}",
             via_device_id=entry.runtime_data.server_device_id,
         )

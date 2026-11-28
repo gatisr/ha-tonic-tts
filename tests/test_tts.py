@@ -21,8 +21,10 @@ from custom_components.tonic_tts.const import (
     STEPS_MIN,
     fallback_issue_id,
 )
+from homeassistant.components.media_source import MediaSourceItem
 from homeassistant.components.tts import TextToSpeechEntity
 from homeassistant.components.tts.const import DATA_COMPONENT, DATA_TTS_MANAGER
+from homeassistant.components.tts.media_source import TTSMediaSource
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -93,6 +95,27 @@ async def test_speaks_with_tonic(
     assert entity.default_options == {"voice": "M3", "steps": 10, "speed": 1.0}
     assert [v.voice_id for v in entity.async_get_supported_voices("lv")] == ["F1", "M3"]
     assert hass.states.get(SENSOR_ENTITY).state == STATE_OFF
+
+
+async def test_media_browser_lists_speaker(
+    hass: HomeAssistant,
+    server: AiohttpClientMocker,
+    config_entry: MockConfigEntry,
+    backup_tts: BackupTTS,
+) -> None:
+    """The media browser can sort the speaker alongside another TTS engine."""
+    await setup_entry(hass, config_entry)
+
+    result = await TTSMediaSource(hass).async_browse_media(
+        MediaSourceItem(hass, "tts", "", None)
+    )
+
+    assert result.children is not None
+    assert [(child.identifier, child.title) for child in result.children] == [
+        (BACKUP_ENTITY, "Backup"),
+        (TTS_ENTITY, "Tonic Narrator"),
+    ]
+    assert hass.states.get(TTS_ENTITY).attributes["friendly_name"] == "Tonic Narrator"
 
 
 @pytest.mark.parametrize("options", [{"speed": 5}, {"steps": 0}, {"speed": "fast"}])
