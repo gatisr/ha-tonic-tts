@@ -9,9 +9,10 @@ show it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import datetime
 from pathlib import Path
+import re
 from typing import Any
 
 from homeassistant.components.tts import (
@@ -20,8 +21,9 @@ from homeassistant.components.tts import (
     DOMAIN as TTS_DOMAIN,
     TextToSpeechEntity,
     TTSAudioRequest,
-    TtsAudioType,
+    TTSAudioResponse,
     Voice,
+    _async_convert_audio,
     get_engine_instance,
 )
 from homeassistant.components.tts.const import DATA_TTS_MANAGER
@@ -62,6 +64,8 @@ from .const import (
     SPEED_MIN,
     STEPS_MAX,
     STEPS_MIN,
+    STREAM_PAUSE_SECONDS,
+    STREAM_PIECE_CHARS,
     SUBENTRY_SPEAKER,
     SUPPORTED_LANGUAGES,
     fallback_issue_id,
@@ -214,8 +218,90 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
 
     async def async_get_tts_audio(
         self, message: str, language: str, options: dict[str, Any]
-    ) -> TtsAudioType:
+    ) -> tuple[str, bytes]:
         """Return audio from the server, or from the fallback engine."""
+        settings = self._settings(options)
+        audio_format = (
+            "mp3" if options.get(ATTR_PREFERRED_FORMAT, "mp3") == "mp3" else "wav"
+        )
+        try:
+            spoken = await self._async_tonic(message, language, settings, audio_format)
+        except TonicError as err:
+            return await self._async_fallback_or_raise(err, message)
+        _async_fallback_ended(self.hass, self._entry)
+        return spoken
+
+    async def async_stream_tts_audio(
+        self, request: TTSAudioRequest
+    ) -> TTSAudioResponse:
+        """Speak an answer while Assist is still writing it, a piece at a time.
+
+        Home Assistant routes every call here once an engine streams. A message
+        that comes whole (``tts.speak``, a short answer) is spoken in one go, as
+        before. Pieces are always MP3, the one format that joins by appending;
+        Home Assistant converts it for a satellite that wants another.
+        """
+        language, options = request.language, request.options
+        first = await anext(request.message_gen, "")
+        second = await anext(request.message_gen, None)
+        if second is None:
+            extension, audio = await self.async_get_tts_audio(first, language, options)
+            return TTSAudioResponse(extension, _async_once(audio))
+
+        settings = self._settings(options)
+        pieces = _async_pieces(first + second, request.message_gen)
+        piece = await anext(pieces, "")
+        try:
+            extension, audio = await self._async_tonic(piece, language, settings, "mp3")
+        except TonicError as err:
+            # The rest goes with it: each piece would wait for the same timeout.
+            message = " ".join([piece, *[p async for p in pieces]])
+            extension, audio = await self._async_fallback_or_raise(err, message)
+            return TTSAudioResponse(extension, _async_once(audio))
+        if extension != "mp3":
+            # A server that ignores response_format answers WAV, which does not
+            # join, so the whole answer is synthesised again in one go.
+            message = " ".join([piece, *[p async for p in pieces]])
+            extension, audio = await self.async_get_tts_audio(
+                message, language, options
+            )
+            return TTSAudioResponse(extension, _async_once(audio))
+        _async_fallback_ended(self.hass, self._entry)
+        pause = _mp3_silence(audio, STREAM_PAUSE_SECONDS)
+        _, kbps, rate, channels = _mp3_format(audio) or (b"", None, None, None)
+
+        async def data_gen() -> AsyncGenerator[bytes]:
+            yield audio
+            async for piece in pieces:
+                try:
+                    _, more = await self._async_tonic(piece, language, settings, "mp3")
+                except TonicError as err:
+                    # Part of the answer was already spoken in the server's
+                    # voice; the fallback speaks the rest.
+                    message = " ".join([piece, *[p async for p in pieces]])
+                    fallback_extension, more = await self._async_fallback_or_raise(
+                        err, message
+                    )
+                    yield pause
+                    # Converted even from MP3: players stumble where the sample
+                    # rate or MPEG version changes mid-stream.
+                    async for chunk in _async_convert_audio(
+                        self.hass,
+                        fallback_extension,
+                        _async_once(more),
+                        extension,
+                        to_sample_rate=rate,
+                        to_sample_channels=channels,
+                        to_bitrate=kbps,
+                    ):
+                        yield chunk
+                    return
+                yield pause + more
+
+        return TTSAudioResponse(extension, data_gen())
+
+    def _settings(self, options: dict[str, Any]) -> tuple[str, int, float]:
+        """Return the voice, steps and speed of a call, or raise for impossible ones."""
         settings = {**self._defaults, **options}
         try:
             steps = int(settings[CONF_STEPS])
@@ -228,37 +314,45 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
             raise ServiceValidationError(
                 f"steps must be {STEPS_MIN}-{STEPS_MAX} and speed {SPEED_MIN}-{SPEED_MAX}"
             )
+        return settings[ATTR_VOICE], steps, speed
 
-        try:
-            spoken = await async_synthesize(
-                async_get_clientsession(self.hass),
-                self._entry.data[CONF_URL],
-                message,
-                voice=settings[ATTR_VOICE],
-                language=language,
-                steps=steps,
-                speed=speed,
-                audio_format="mp3"
-                if options.get(ATTR_PREFERRED_FORMAT, "mp3") == "mp3"
-                else "wav",
-            )
-        except TonicError as err:
-            # 400/422: the server answered and refused this call (an unknown
-            # voice, say), the caller's mistake again, not an outage. Other 4xx
-            # (a proxy's 401/404, a 429) still fall back. A removed engine has
-            # its own repair card.
-            engine_id = self._fallback_engine_id
-            if err.status in (400, 422) or not engine_id:
-                raise HomeAssistantError(f"Tonic TTS failed: {err}") from err
-            # Noted only once the fallback spoke: the card says it is speaking.
-            result = await self._async_fallback(message, engine_id)
-            self._async_fallback_used(err, engine_id)
-            return result
+    async def _async_tonic(
+        self,
+        message: str,
+        language: str,
+        settings: tuple[str, int, float],
+        audio_format: str,
+    ) -> tuple[str, bytes]:
+        """Synthesise ``message`` on the server, or raise TonicError."""
+        voice, steps, speed = settings
+        return await async_synthesize(
+            async_get_clientsession(self.hass),
+            self._entry.data[CONF_URL],
+            message,
+            voice=voice,
+            language=language,
+            steps=steps,
+            speed=speed,
+            audio_format=audio_format,
+        )
 
-        _async_fallback_ended(self.hass, self._entry)
-        return spoken
+    async def _async_fallback_or_raise(
+        self, err: TonicError, message: str
+    ) -> tuple[str, bytes]:
+        """Speak ``message`` with the fallback after the server failed, or raise."""
+        # 400/422: the server answered and refused this call (an unknown
+        # voice, say), the caller's mistake again, not an outage. Other 4xx
+        # (a proxy's 401/404, a 429) still fall back. A removed engine has
+        # its own repair card.
+        engine_id = self._fallback_engine_id
+        if err.status in (400, 422) or not engine_id:
+            raise HomeAssistantError(f"Tonic TTS failed: {err}") from err
+        # Noted only once the fallback spoke: the card says it is speaking.
+        result = await self._async_fallback(message, engine_id)
+        self._async_fallback_used(err, engine_id)
+        return result
 
-    async def _async_fallback(self, message: str, engine_id: str) -> TtsAudioType:
+    async def _async_fallback(self, message: str, engine_id: str) -> tuple[str, bytes]:
         """Speak ``message`` with this speaker's fallback engine."""
         settings = self._speaker
         engine = get_engine_instance(self.hass, engine_id)
@@ -330,6 +424,85 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
             },
         )
         async_dispatcher_send(self.hass, signal_fallback_changed(self._entry.entry_id))
+
+
+# A sentence ends at . ! ? … ؟ or । followed by anything but a small letter
+# (``_cut`` checks), at a full-width 。 ! or ?, or at a line break. Not after a
+# digit: "3. decembrī" is an ordinal in Latvian and others.
+_SENTENCE_END = re.compile(
+    r"(?<=[^\d\s][.!?…؟।])[\"'»”)\]]*\s+(?=\S)"
+    r"|(?<=[\u3002\uff01\uff1f])(?![\u3002\uff01\uff1f])\s*(?=\S)|\n\s*"
+)
+
+_MP3_KBPS = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+_MP3_RATES = (44100, 48000, 32000)
+
+
+def _cut(text: str, *, first: bool) -> int:
+    """Return where the next piece of ``text`` ends, or 0 to wait for more."""
+    ends = [
+        m.end()
+        for m in _SENTENCE_END.finditer(text)
+        if "\n" in m.group() or not text[m.end()].islower()
+    ]
+    if not ends:
+        return 0
+    if first:
+        return ends[0]
+    return ends[-1] if ends[-1] >= STREAM_PIECE_CHARS else 0
+
+
+async def _async_pieces(head: str, stream: AsyncIterator[str]) -> AsyncGenerator[str]:
+    """Cut streamed text into pieces at sentence ends; the rest is the last piece."""
+    buffer, first = head, True
+    while True:
+        while cut := _cut(buffer, first=first):
+            piece, buffer = buffer[:cut].strip(), buffer[cut:]
+            if piece:
+                first = False
+                yield piece
+        if (chunk := await anext(stream, None)) is None:
+            break
+        buffer += chunk
+    if piece := buffer.strip():
+        yield piece
+
+
+async def _async_once(audio: bytes) -> AsyncGenerator[bytes]:
+    """Yield ``audio`` as the only chunk."""
+    yield audio
+
+
+def _mp3_format(mp3: bytes) -> tuple[bytes, int, int, int] | None:
+    """Return the first frame's header, kbps, sample rate and channels."""
+    # tonic-studio sends bare frames; servers encoding with ffmpeg put an ID3v2
+    # tag before the first one.
+    if mp3.startswith(b"ID3") and len(mp3) >= 10:
+        mp3 = mp3[10 + (mp3[6] << 21 | mp3[7] << 14 | mp3[8] << 7 | mp3[9]) :]
+    # shortcut: MPEG-1 Layer III without CRC only (44.1 kHz models); any other
+    # audio joins without a pause or a format to match.
+    if len(mp3) < 4 or mp3[0] != 0xFF or mp3[1] != 0xFB:
+        return None
+    kbps_index, rate_index = mp3[2] >> 4, (mp3[2] >> 2) & 3
+    if not 0 < kbps_index < len(_MP3_KBPS) or rate_index >= len(_MP3_RATES):
+        return None
+    channels = 1 if mp3[3] >> 6 == 3 else 2
+    return mp3[:4], _MP3_KBPS[kbps_index], _MP3_RATES[rate_index], channels
+
+
+def _mp3_silence(mp3: bytes, seconds: float) -> bytes:
+    """Return silent frames shaped like the first frame of ``mp3``.
+
+    A frame whose side info is all zeros carries no sound. Copying the first
+    frame's header keeps bitrate and sample rate, so decoders see one stream.
+    """
+    if not (mp3_format := _mp3_format(mp3)):
+        return b""
+    header, kbps, rate, _ = mp3_format
+    size = 144_000 * kbps // rate
+    # Without the padding bit, every frame is exactly ``size`` bytes.
+    frame = bytes((0xFF, 0xFB, header[2] & 0xFD, header[3])) + bytes(size - 4)
+    return frame * round(seconds * rate / 1152)
 
 
 @callback

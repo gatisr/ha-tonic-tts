@@ -50,6 +50,14 @@ SUPPORTED_LANGUAGES: Final = [
 # truncated instead: the start of an announcement is the part that matters.
 MAX_CHARS: Final = 1200
 
+# An answer Assist streams is spoken in pieces. After the first sentence, which
+# goes alone so speech starts early, a piece gathers sentences until it has at
+# least this many characters: the server keeps one intonation within a piece,
+# and the answer is written faster than it is spoken, so waiting costs nothing.
+STREAM_PIECE_CHARS: Final = 200
+# The server's own pause between sentences, put back between pieces.
+STREAM_PAUSE_SECONDS: Final = 0.3
+
 # aiohttp would wait 300 s; a caller waiting for an announcement gives up long
 # before that. A host that is off fails on connect, so the fallback starts soon.
 REQUEST_TIMEOUT: Final = 45

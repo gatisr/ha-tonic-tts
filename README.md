@@ -19,6 +19,7 @@
 - **Runs on your network.** No cloud account, no API key; announcements keep working when the internet does not.
 - **Several speakers per server.** Each speaker is a voice with its own name, language and speed, and its own `tts.*` entity. Voices imported on the server show up too.
 - **31 languages.** Each speaker has a default language; any call can ask for another one, or another voice.
+- **Answers start speaking early.** When an AI conversation agent writes a longer Assist answer, the speaker starts on the first sentence while the rest is still being written.
 - **A fallback per speaker.** If the server does not answer, another `tts.*` engine (Piper, Edge TTS, Home Assistant Cloud, ...) speaks instead, in a language matching the speaker.
 - **A fallback you notice.** While the fallback is in use you get a repair card, a "Fallback active" binary sensor and state attributes, so it never goes quiet unnoticed.
 - **Set up in the UI.** Speakers, each with its optional fallback, with **Add speaker**; the server URL under **Reconfigure**. Renaming never changes an entity id.

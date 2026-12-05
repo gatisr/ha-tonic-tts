@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,9 @@ from custom_components.tonic_tts.const import (
     STEPS_MIN,
     fallback_issue_id,
 )
+from custom_components.tonic_tts.tts import _cut, _mp3_silence
 from homeassistant.components.media_source import MediaSourceItem
-from homeassistant.components.tts import TextToSpeechEntity
+from homeassistant.components.tts import TextToSpeechEntity, TTSAudioRequest
 from homeassistant.components.tts.const import DATA_COMPONENT, DATA_TTS_MANAGER
 from homeassistant.components.tts.media_source import TTSMediaSource
 from homeassistant.const import STATE_OFF, STATE_ON
@@ -41,6 +43,12 @@ from .conftest import (
     mock_server,
     setup_entry,
 )
+
+# One MP3 frame as the server sends it: MPEG-1 Layer III, 128 kbps, 44.1 kHz,
+# mono, here with the padding bit set.
+MP3 = bytes((0xFF, 0xFB, 0x92, 0xC4)) + bytes(414)
+# 0.3 s of silent frames copied from its header, padding bit cleared.
+PAUSE = (bytes((0xFF, 0xFB, 0x90, 0xC4)) + bytes(413)) * 11
 
 WITH_FALLBACK = {
     CONF_FALLBACK_ENGINE: BACKUP_ENTITY,
@@ -61,6 +69,34 @@ async def _speak(
     return await _entity(hass).async_internal_get_tts_audio(
         "Sveiki", language, options or {}
     )
+
+
+async def _stream(
+    hass: HomeAssistant,
+    *chunks: str | Callable[[], None],
+    options: dict[str, Any] | None = None,
+) -> tuple[str, bytes]:
+    """Stream ``chunks`` as Assist does; a callable runs between them."""
+
+    async def message_gen() -> AsyncGenerator[str]:
+        for chunk in chunks:
+            if callable(chunk):
+                chunk()
+            else:
+                yield chunk
+
+    result = await _entity(hass).internal_async_stream_tts_audio(
+        TTSAudioRequest("lv", options or {}, message_gen())
+    )
+    return result.extension, b"".join([chunk async for chunk in result.data_gen])
+
+
+def _texts(server: AiohttpClientMocker) -> list[tuple[str, str]]:
+    return [
+        (call[2]["text"], call[2]["response_format"])
+        for call in server.mock_calls
+        if call[1].path == "/v1/tts"
+    ]
 
 
 def _issue(hass: HomeAssistant, entry: MockConfigEntry) -> ir.IssueEntry | None:
@@ -388,3 +424,151 @@ async def test_audio_survives_unload_mid_synthesis(
         "wav",
         WAV,
     )
+
+
+async def test_streams_answer_in_pieces(
+    hass: HomeAssistant, server: AiohttpClientMocker, config_entry: MockConfigEntry
+) -> None:
+    """The first sentence is spoken alone, the rest together, joined by a pause."""
+    await setup_entry(hass, config_entry)
+    mock_server(server, tts={"content": MP3})
+
+    # A satellite asking for FLAC still gets pieces: Home Assistant converts.
+    assert await _stream(
+        hass,
+        "Sveiki! Šodien ir 3. decembris, ",
+        "un laiks ir labs.",
+        " Rīt līs.",
+        options={"preferred_format": "flac"},
+    ) == ("mp3", MP3 + PAUSE + MP3)
+    assert _texts(server) == [
+        ("Sveiki!", "mp3"),
+        ("Šodien ir 3. decembris, un laiks ir labs. Rīt līs.", "mp3"),
+    ]
+
+
+async def test_whole_message_is_not_split(
+    hass: HomeAssistant, server: AiohttpClientMocker, config_entry: MockConfigEntry
+) -> None:
+    """A message that comes whole is one synthesis in the format asked for."""
+    await setup_entry(hass, config_entry)
+
+    assert await _stream(
+        hass, "Sveiki! Kā iet?", options={"preferred_format": "flac"}
+    ) == ("wav", WAV)
+    assert _texts(server) == [("Sveiki! Kā iet?", "wav")]
+
+
+async def test_wav_only_server_speaks_whole_answer(
+    hass: HomeAssistant, server: AiohttpClientMocker, config_entry: MockConfigEntry
+) -> None:
+    """WAV does not join, so a server ignoring the format gets the answer whole."""
+    await setup_entry(hass, config_entry)
+
+    assert await _stream(hass, "Sveiki! ", "Kā iet?") == ("wav", WAV)
+    assert _texts(server) == [("Sveiki!", "mp3"), ("Sveiki! Kā iet?", "mp3")]
+
+
+async def test_streamed_call_options_are_checked(
+    hass: HomeAssistant, server: AiohttpClientMocker, config_entry: MockConfigEntry
+) -> None:
+    """An impossible speed fails before the server is asked."""
+    await setup_entry(hass, config_entry)
+    server.mock_calls.clear()
+
+    with pytest.raises(ServiceValidationError):
+        await _stream(hass, "Sveiki! ", "Kā iet?", options={"speed": 5})
+    assert server.mock_calls == []
+
+
+@pytest.mark.parametrize("extra_speaker", [WITH_FALLBACK])
+async def test_stream_falls_back_whole(
+    hass: HomeAssistant,
+    server: AiohttpClientMocker,
+    backup_tts: BackupTTS,
+    config_entry: MockConfigEntry,
+) -> None:
+    """When the first piece fails, the fallback speaks the whole answer."""
+    await setup_entry(hass, config_entry)
+    mock_server(server, up=False)
+
+    assert await _stream(hass, "Sveiki! ", "Kā iet?") == ("mp3", b"ID3backup")
+    assert backup_tts.calls == [("Sveiki! Kā iet?", "lv-LV", {"voice": "backup-voice"})]
+    assert _issue(hass, config_entry) is not None
+
+
+@pytest.mark.parametrize("extra_speaker", [WITH_FALLBACK])
+@pytest.mark.parametrize("fallback_extension", ["mp3", "wav"])
+async def test_stream_falls_back_mid_answer(
+    hass: HomeAssistant,
+    server: AiohttpClientMocker,
+    backup_tts: BackupTTS,
+    config_entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback_extension: str,
+) -> None:
+    """When a later piece fails, the fallback speaks what is left, as MP3."""
+    await setup_entry(hass, config_entry)
+    mock_server(server, tts={"content": MP3})
+    backup_tts.extension = fallback_extension
+    conversions = []
+
+    async def convert(
+        _hass: HomeAssistant,
+        src: str,
+        audio: AsyncGenerator[bytes],
+        dst: str,
+        **kwargs: Any,
+    ) -> AsyncGenerator[bytes]:
+        conversions.append((src, b"".join([c async for c in audio]), dst, kwargs))
+        yield b"ID3converted"
+
+    monkeypatch.setattr("custom_components.tonic_tts.tts._async_convert_audio", convert)
+
+    assert await _stream(
+        hass,
+        "Sveiki! ",
+        "Kā ",
+        lambda: mock_server(server, up=False),
+        "iet? Labi.",
+    ) == ("mp3", MP3 + PAUSE + b"ID3converted")
+    assert backup_tts.calls == [("Kā iet? Labi.", "lv-LV", {"voice": "backup-voice"})]
+    # The header of MP3: 44.1 kHz, mono, 128 kbps.
+    assert conversions == [
+        (
+            fallback_extension,
+            b"ID3backup",
+            "mp3",
+            {"to_sample_rate": 44100, "to_sample_channels": 1, "to_bitrate": 128},
+        )
+    ]
+    assert _issue(hass, config_entry) is not None
+
+
+@pytest.mark.parametrize(
+    ("text", "first", "cut"),
+    [
+        ("Labi. tad", True, 0),  # a small letter after the full stop
+        ("Labi. 5 cilvēki", True, 6),
+        ("مرحبا؟ كيف", True, 7),  # no capitals in Arabic
+        ("今日は。明日は", True, 4),  # no space after a full-width full stop
+        ("本当\uff01\uff1fはい", True, 4),  # no piece of a lone mark
+        ("Šodien ir 3. Decembris", True, 0),  # an ordinal, not a sentence end
+        ("Labi!» Tad", True, 7),
+        ("Pirmkārt:\nOtrkārt", True, 10),
+        ("Viens. Divi. Trīs", True, 7),
+        ("Viens. Divi. Trīs", False, 0),  # later pieces gather sentences
+        ("A" * 200 + ". B. C", False, 205),
+    ],
+)
+def test_sentence_cut(text: str, first: bool, cut: int) -> None:
+    """Pieces end at sentence ends, never inside a Latvian ordinal."""
+    assert _cut(text, first=first) == cut
+
+
+def test_silence_needs_mpeg1_layer3() -> None:
+    """Other audio joins without a pause rather than with broken frames."""
+    assert _mp3_silence(b"ID3backup", 0.3) == b""
+    # Past an ID3v2 tag, as ffmpeg writes one, the first frame is found.
+    assert _mp3_silence(b"ID3\x04\x00\x00\x00\x00\x00\x02ab" + MP3, 0.3) == PAUSE
+    assert _mp3_silence(bytes((0xFF, 0xFB, 0xF0, 0xC4)), 0.3) == b""

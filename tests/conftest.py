@@ -85,7 +85,7 @@ class BackupTTS(TextToSpeechEntity):
         self.entity_id = BACKUP_ENTITY
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self.fail = False
-        self.audio = b"ID3backup"
+        self.extension, self.audio = "mp3", b"ID3backup"
 
     def async_get_supported_voices(self, language: str) -> list[Voice] | None:
         """Only Latvian has a choice of voices."""
@@ -98,7 +98,7 @@ class BackupTTS(TextToSpeechEntity):
         self.calls.append((message, language, options))
         if self.fail:
             raise RuntimeError("offline")
-        return "mp3", self.audio
+        return self.extension, self.audio
 
 
 @pytest.fixture

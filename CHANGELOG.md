@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-05
+
+### Added
+
+- Longer Assist answers from an AI conversation agent start speaking after the first sentence instead of when the whole answer is written. The rest is spoken in larger pieces, with the server's usual pause between them. If the server stops answering midway, the fallback speaks what is left. Messages that arrive whole, such as `tts.speak`, are spoken in one go as before.
+
 ## [1.1.0] - 2026-12-05
 
 ### Changed
@@ -25,5 +31,6 @@ First release.
 - Server URL editable under **Reconfigure** without re-adding anything.
 - Brand icon and logo.
 
+[1.2.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.2.0
 [1.1.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.1.0
 [1.0.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.0.0
