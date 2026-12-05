@@ -32,7 +32,9 @@ async def session(
     await session.close()
 
 
-async def _synthesize(session: aiohttp.ClientSession, message: str = "Sveiki") -> bytes:
+async def _synthesize(
+    session: aiohttp.ClientSession, message: str = "Sveiki"
+) -> tuple[str, bytes]:
     return await async_synthesize(
         session, f"{URL}/", message, voice="M3", language="lv", steps=10, speed=1.0
     )
@@ -62,7 +64,7 @@ async def _synthesize(session: aiohttp.ClientSession, message: str = "Sveiki") -
         ),
         ({"status": 503, "text": "<html>down</html>"}, "HTTP 503: <html>down</html>"),
         ({"status": 502, "text": ""}, "HTTP 502: no details"),
-        ({"json": {"error": "busy"}}, "response is not WAV"),
+        ({"json": {"error": "busy"}}, "response is not audio"),
         ({"exc": TimeoutError()}, "server unreachable: TimeoutError"),
         ({"exc": aiohttp.ClientError("refused")}, "server unreachable: refused"),
     ],
@@ -86,9 +88,21 @@ async def test_long_message_is_truncated(
 ) -> None:
     """The trailing slash is dropped and only the start of a long text is sent."""
     aioclient_mock.post(f"{URL}/v1/tts", content=b"RIFF")
-    assert await _synthesize(session, "a" * (MAX_CHARS + 1)) == b"RIFF"
+    assert await _synthesize(session, "a" * (MAX_CHARS + 1)) == ("wav", b"RIFF")
     assert len(aioclient_mock.mock_calls[0][2]["text"]) == MAX_CHARS
     assert f"cut to the first {MAX_CHARS}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "audio", [b"ID3\x04\x00", b"\xff\xfb\x90\x64", b"\xff\xf3\x48\xc4"]
+)
+async def test_mp3_is_recognised(
+    aioclient_mock: AiohttpClientMocker, session: aiohttp.ClientSession, audio: bytes
+) -> None:
+    """MP3 is asked for by default and told apart by its first bytes."""
+    aioclient_mock.post(f"{URL}/v1/tts", content=audio)
+    assert await _synthesize(session) == ("mp3", audio)
+    assert aioclient_mock.mock_calls[0][2]["response_format"] == "mp3"
 
 
 async def test_voices_and_health(

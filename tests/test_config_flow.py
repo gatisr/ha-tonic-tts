@@ -35,21 +35,23 @@ from .conftest import (
     SPEAKER_ID,
     TTS_ENTITY,
     URL,
-    WAV,
     BackupTTS,
     mock_server,
     setup_entry,
 )
 
 OTHER_URL = "http://other.test:7788"
+MP3 = b"\xff\xfb\x90\x64"
 SPEAKER_FIELDS = {
     CONF_NAME: "Anna",
     CONF_VOICE: "F1",
     CONF_LANGUAGE: "en",
-    CONF_STEPS: 12,
+    CONF_STEPS: "12",
     CONF_SPEED: 1.1,
 }
 SPEAKER_FORM = {**SPEAKER_FIELDS, SECTION_FALLBACK: {}}
+# The form's select hands the steps over as a string, like the frontend does.
+SPEAKER_INPUT = {**SPEAKER, CONF_STEPS: str(SPEAKER[CONF_STEPS])}
 
 
 def _with_fallback(form: dict[str, Any], engine: str) -> dict[str, Any]:
@@ -154,7 +156,11 @@ async def test_user_flow_suggests_hass_language(
     """The speaker form starts with Home Assistant's language; fallback collapsed."""
     hass.config.language = "lv"
     result = await _to_speaker_form(hass)
-    assert _suggested(result) == {CONF_VOICE: "M1", CONF_LANGUAGE: "lv"}
+    assert _suggested(result) == {
+        CONF_VOICE: "M1",
+        CONF_LANGUAGE: "lv",
+        CONF_STEPS: "5",
+    }
     schema = result["data_schema"].schema
     [fallback] = [key for key in schema if key == SECTION_FALLBACK]
     assert schema[fallback].options["collapsed"] is True
@@ -226,6 +232,7 @@ async def test_preview_plays_the_speaker(
 ) -> None:
     """The listen step embeds a player that serves the synthesised sample."""
     result = await _to_speaker_form(hass)
+    mock_server(server, tts={"content": MP3})
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**SPEAKER_FORM, CONF_LANGUAGE: "lv"}
     )
@@ -242,13 +249,14 @@ async def test_preview_plays_the_speaker(
         "lang": "lv",
         "steps": 12,
         "speed": 1.1,
+        "response_format": "mp3",
     }
 
     client = await hass_client_no_auth()
     response = await client.get(match[1])
     assert response.status == 200
-    assert response.content_type == "audio/wav"
-    assert await response.read() == WAV
+    assert response.content_type == "audio/mpeg"
+    assert await response.read() == MP3
     assert (await client.get(f"{match[1]}x")).status == 404
 
 
@@ -321,10 +329,10 @@ async def test_add_and_edit_speaker(
     assert hass.states.get("tts.tonic_anna") is not None
 
     result = await config_entry.start_subentry_reconfigure_flow(hass, SPEAKER_ID)
-    assert _suggested(result) == {CONF_NAME: "Narrator", **SPEAKER}
+    assert _suggested(result) == {CONF_NAME: "Narrator", **SPEAKER_INPUT}
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {**SPEAKER, CONF_NAME: "Robot", CONF_SPEED: 0.8, SECTION_FALLBACK: {}},
+        {**SPEAKER_INPUT, CONF_NAME: "Robot", CONF_SPEED: 0.8, SECTION_FALLBACK: {}},
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "save"}
@@ -351,7 +359,7 @@ async def test_edit_unnamed_speaker_follows_voice(
     result = await config_entry.start_subentry_reconfigure_flow(hass, SPEAKER_ID)
     assert CONF_NAME not in _suggested(result)
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {**SPEAKER, CONF_VOICE: "F2", SECTION_FALLBACK: {}}
+        result["flow_id"], {**SPEAKER_INPUT, CONF_VOICE: "F2", SECTION_FALLBACK: {}}
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "save"}
@@ -442,7 +450,7 @@ async def test_edit_speaker_fallback(
     assert schema[fallback].options["collapsed"] is False
 
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], _with_fallback(SPEAKER, BACKUP_ENTITY)
+        result["flow_id"], _with_fallback(SPEAKER_INPUT, BACKUP_ENTITY)
     )
     [key] = result["data_schema"].schema
     assert key.default() == "en-US"  # kept, though the speaker speaks Latvian
@@ -455,7 +463,7 @@ async def test_edit_speaker_fallback(
         result["flow_id"], {"next_step_id": "speaker"}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {**SPEAKER, SECTION_FALLBACK: {}}
+        result["flow_id"], {**SPEAKER_INPUT, SECTION_FALLBACK: {}}
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "save"}
@@ -479,7 +487,7 @@ async def test_edit_speaker_language_resuggests_fallback(
     result = await config_entry.start_subentry_reconfigure_flow(hass, SPEAKER_ID)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        _with_fallback({**SPEAKER, CONF_LANGUAGE: "en"}, BACKUP_ENTITY),
+        _with_fallback({**SPEAKER_INPUT, CONF_LANGUAGE: "en"}, BACKUP_ENTITY),
     )
     [key] = result["data_schema"].schema
     assert key.default() == "en-US"
@@ -520,6 +528,18 @@ async def test_refuses_blank_voice(
     )
     assert result["step_id"] == "speaker"
     assert result["errors"] == {CONF_VOICE: "voice_required"}
+
+
+@pytest.mark.parametrize("steps", ["0", "101", "many"])
+async def test_refuses_impossible_steps(
+    hass: HomeAssistant, server: AiohttpClientMocker, steps: str
+) -> None:
+    """A typed-in step count outside what the server accepts is refused."""
+    result = await _to_speaker_form(hass)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**SPEAKER_FORM, CONF_STEPS: steps}
+        )
 
 
 async def test_add_speaker_reads_voices_again(

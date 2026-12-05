@@ -71,6 +71,7 @@ from .const import (
     SPEED_MIN,
     STEPS_MAX,
     STEPS_MIN,
+    STEPS_PRESETS,
     SUBENTRY_SPEAKER,
     SUPPORTED_LANGUAGES,
 )
@@ -145,22 +146,25 @@ def _speaker_schema(
             probatio.Required(CONF_LANGUAGE): LanguageSelector(
                 LanguageSelectorConfig(languages=SUPPORTED_LANGUAGES)
             ),
-            probatio.Required(CONF_STEPS, default=DEFAULT_STEPS): probatio.All(
-                NumberSelector(
-                    NumberSelectorConfig(
-                        min=STEPS_MIN,
-                        max=STEPS_MAX,
-                        step=1,
-                        mode=NumberSelectorMode.SLIDER,
+            # Select values are strings; a typed step count is checked here.
+            probatio.Required(CONF_STEPS, default=str(DEFAULT_STEPS)): probatio.All(
+                SelectSelector(
+                    SelectSelectorConfig(
+                        options=[str(steps) for steps in STEPS_PRESETS],
+                        custom_value=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                        translation_key=CONF_STEPS,
                     )
                 ),
                 probatio.Coerce(int),
+                probatio.Range(min=STEPS_MIN, max=STEPS_MAX),
             ),
             probatio.Required(CONF_SPEED, default=DEFAULT_SPEED): NumberSelector(
                 NumberSelectorConfig(
                     min=SPEED_MIN,
                     max=SPEED_MAX,
                     step=0.05,
+                    unit_of_measurement="\N{MULTIPLICATION SIGN}",
                     mode=NumberSelectorMode.SLIDER,
                 )
             ),
@@ -269,6 +273,7 @@ class _SpeakerSteps(FlowHandler[Any, Any, Any]):
                 ),
                 {
                     **current,
+                    CONF_STEPS: str(current.get(CONF_STEPS, DEFAULT_STEPS)),
                     SECTION_FALLBACK: {CONF_FALLBACK_ENGINE: engine} if engine else {},
                 },
             ),

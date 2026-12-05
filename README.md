@@ -60,7 +60,7 @@ The fallback sits in the engine, not in your scripts, so `tts.speak`, Assist and
 
 1. **Settings → Devices & services → Add integration → Tonic TTS**, or use the button above.
 2. Enter the server URL, for example `http://tonic.local:7788`. Home Assistant checks that it answers.
-3. Set up the first speaker: name, voice from the server's list, default language, quality steps and speed.
+3. Set up the first speaker: name, voice from the server's list, default language, quality and speed.
 4. Select **Next** (after the [fallback](#fallback-engine) steps, if you picked an engine) to hear a sample, then **Save**, or **Change settings** to go back with your choices kept and try another voice or speed.
 
 You get a **Tonic** server device with the "Fallback active" sensor, and a **Tonic &lt;name&gt;** device with the speaker's `tts.tonic_<name>` entity.
@@ -77,8 +77,8 @@ A speaker is one voice with its own settings, exposed as its own text-to-speech 
 | Name | voice (language), e.g. M1 (lv) | Display name of the device and entity. Left empty, it follows the voice and language, also after an edit. |
 | Voice | M1 | A built-in voice (M1-M5, F1-F5) or one imported on the server. The list is read from the server each time the dialog opens. |
 | Default language | your Home Assistant language, else English | Used when a call does not name one. Assist always passes the language of its pipeline. |
-| Quality steps | 10 | Diffusion steps, 1-100. More steps sound slightly better and take longer. |
-| Speed | 1.0 | 0.7-2.0. |
+| Quality | Fast (5 steps) | Fast (5), Balanced (10) or Best (20), or type any step count 1-100. This is what decides how fast a message is ready: time grows with the steps (a 14 s message took 1.6 s, 2.9 s and 5.8 s on a laptop CPU). Best sounds only slightly better than Balanced. |
+| Speed | 1.0× | 0.7-2.0. |
 
 ## Server
 
@@ -125,6 +125,8 @@ data:
     voice: F1
     speed: 1.2
 ```
+
+The options are `voice`, `steps` (1-100) and `speed` (0.7-2.0). Audio comes as MP3 unless the call asks Home Assistant for another `preferred_format`.
 
 Get a notification when the fallback has been in use for ten minutes:
 

@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-05
+
+### Changed
+
+- The server is asked for MP3 instead of WAV: about five times smaller and no slower to make, and Home Assistant no longer converts it. A satellite that asks for another format, such as WAV or FLAC, still gets lossless WAV from the server. A server that only answers WAV keeps working.
+- Quality is picked from Fast (5 steps), Balanced (10) or Best (20) instead of a 1-100 slider; any other step count can still be typed. New speakers start on Fast, which is ready in about half the time of the old default of 10 steps; existing speakers keep their setting.
+
 ## [1.0.0] - 2026-11-28
 
 First release.
@@ -18,4 +25,5 @@ First release.
 - Server URL editable under **Reconfigure** without re-adding anything.
 - Brand icon and logo.
 
+[1.1.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.1.0
 [1.0.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.0.0

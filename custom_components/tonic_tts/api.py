@@ -111,8 +111,11 @@ async def async_synthesize(
     language: str,
     steps: int,
     speed: float,
-) -> bytes:
-    """Return WAV bytes for ``message``, or raise TonicError."""
+    # MP3 (128 kbps) is about a fifth of the WAV's size and costs the server a
+    # few ms next to seconds of synthesis.
+    audio_format: str = "mp3",
+) -> tuple[str, bytes]:
+    """Return ``(extension, audio)`` for ``message``, or raise TonicError."""
     if len(message) > MAX_CHARS:
         _LOGGER.warning(
             "Message of %s characters cut to the first %s", len(message), MAX_CHARS
@@ -128,15 +131,20 @@ async def async_synthesize(
             "lang": language,
             "steps": steps,
             "speed": speed,
+            "response_format": audio_format,
         },
-        headers={"Accept": "audio/wav"},
     )
 
     # Some server versions answer errors with JSON and HTTP 200, so the status
-    # code alone is not proof that we got audio.
-    if not audio.startswith(b"RIFF"):
-        raise TonicError(f"response is not WAV ({len(audio)} bytes)")
-    return audio
+    # code alone is not proof that we got audio. The format is read from the
+    # bytes, as a server that ignores response_format still answers WAV.
+    if audio.startswith(b"RIFF"):
+        return "wav", audio
+    if audio.startswith(b"ID3") or (
+        len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0
+    ):
+        return "mp3", audio
+    raise TonicError(f"response is not audio ({len(audio)} bytes)")
 
 
 async def async_check_health(

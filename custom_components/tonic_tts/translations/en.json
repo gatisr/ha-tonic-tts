@@ -28,15 +28,15 @@
           "name": "Name",
           "voice": "Voice",
           "language": "Default language",
-          "steps": "Quality steps",
+          "steps": "Quality",
           "speed": "Speed"
         },
         "data_description": {
           "name": "What the speaker is called in Home Assistant, for example Narrator. Leave empty to use the voice and language, for example M1 (lv).",
           "voice": "A built-in voice (M1-M5, F1-F5) or one imported on the server.",
           "language": "Used when a call does not name a language. Assist always passes the language of its pipeline.",
-          "steps": "More steps sound slightly better and take longer.",
-          "speed": "1.0 is normal speed."
+          "steps": "Better quality takes longer to make. You can also type a number of steps, 1-100.",
+          "speed": "1.0× is normal speed."
         },
         "sections": {
           "fallback": {
@@ -120,15 +120,15 @@
             "name": "Name",
             "voice": "Voice",
             "language": "Default language",
-            "steps": "Quality steps",
+            "steps": "Quality",
             "speed": "Speed"
           },
           "data_description": {
             "name": "What the speaker is called in Home Assistant, for example Narrator. Leave empty to use the voice and language, for example M1 (lv).",
             "voice": "A built-in voice (M1-M5, F1-F5) or one imported on the server.",
             "language": "Used when a call does not name a language. Assist always passes the language of its pipeline.",
-            "steps": "More steps sound slightly better and take longer.",
-            "speed": "1.0 is normal speed."
+            "steps": "Better quality takes longer to make. You can also type a number of steps, 1-100.",
+            "speed": "1.0× is normal speed."
           },
           "sections": {
             "fallback": {
@@ -211,6 +211,15 @@
     "fallback_missing": {
       "title": "{name}: a fallback engine is gone",
       "description": "The fallback engine of {speakers} no longer exists, so while the server cannot speak they get an error instead. Edit those speakers and pick another engine, or clear the fallback."
+    }
+  },
+  "selector": {
+    "steps": {
+      "options": {
+        "5": "Fast (5 steps)",
+        "10": "Balanced (10 steps)",
+        "20": "Best (20 steps)"
+      }
     }
   }
 }

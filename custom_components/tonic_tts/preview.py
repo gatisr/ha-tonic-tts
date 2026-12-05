@@ -21,7 +21,7 @@ from homeassistant.util.hass_dict import HassKey
 from .api import async_synthesize
 from .const import CONF_SPEED, CONF_STEPS, CONF_VOICE, DOMAIN
 
-PREVIEWS: HassKey[dict[str, bytes]] = HassKey(f"{DOMAIN}_previews")
+PREVIEWS: HassKey[dict[str, tuple[str, bytes]]] = HassKey(f"{DOMAIN}_previews")
 
 # shortcut: previews live in memory until 10 newer ones push them out; enough
 # for one person clicking through a dialog, revisit if previews get shared.
@@ -74,10 +74,13 @@ class PreviewView(HomeAssistantView):
 
     async def get(self, request: web.Request, token: str) -> web.Response:
         """Return the sample, or 404 once it was pushed out."""
-        audio = request.app[KEY_HASS].data.get(PREVIEWS, {}).get(token)
-        if audio is None:
+        preview = request.app[KEY_HASS].data.get(PREVIEWS, {}).get(token)
+        if preview is None:
             return web.Response(status=404)
-        return web.Response(body=audio, content_type="audio/wav")
+        extension, audio = preview
+        return web.Response(
+            body=audio, content_type="audio/mpeg" if extension == "mp3" else "audio/wav"
+        )
 
 
 async def async_create_preview(
@@ -87,7 +90,7 @@ async def async_create_preview(
 
     Raises TonicError when the server does not answer.
     """
-    audio = await async_synthesize(
+    preview = await async_synthesize(
         async_get_clientsession(hass),
         url,
         SAMPLES.get(language, SAMPLES["en"]).format(name=name),
@@ -100,7 +103,7 @@ async def async_create_preview(
         hass.http.register_view(PreviewView())
     previews = hass.data.setdefault(PREVIEWS, {})
     token = secrets.token_urlsafe(16)
-    previews[token] = audio
+    previews[token] = preview
     while len(previews) > MAX_PREVIEWS:
         del previews[next(iter(previews))]
     return PreviewView.url.format(token=token)

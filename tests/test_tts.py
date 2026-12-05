@@ -80,15 +80,30 @@ async def test_speaks_with_tonic(
     await setup_entry(hass, config_entry)
 
     assert await _speak(hass) == ("wav", WAV)
-    assert await _speak(hass, "en", {"voice": "F1", "steps": 20, "speed": 1.5}) == (
-        "wav",
-        WAV,
-    )
+    assert await _speak(
+        hass,
+        "en",
+        {"voice": "F1", "steps": 20, "speed": 1.5, "preferred_format": "flac"},
+    ) == ("wav", WAV)
 
     payloads = [call[2] for call in server.mock_calls if call[1].path == "/v1/tts"]
     assert payloads == [
-        {"text": "Sveiki", "voice": "M3", "lang": "lv", "steps": 10, "speed": 1.0},
-        {"text": "Sveiki", "voice": "F1", "lang": "en", "steps": 20, "speed": 1.5},
+        {
+            "text": "Sveiki",
+            "voice": "M3",
+            "lang": "lv",
+            "steps": 10,
+            "speed": 1.0,
+            "response_format": "mp3",
+        },
+        {
+            "text": "Sveiki",
+            "voice": "F1",
+            "lang": "en",
+            "steps": 20,
+            "speed": 1.5,
+            "response_format": "wav",
+        },
     ]
     entity = _entity(hass)
     assert entity.default_language == "lv"
@@ -226,6 +241,7 @@ async def test_fallback_ends_when_server_is_back(
         "lang": "en",
         "steps": STEPS_MIN,
         "speed": 1.0,
+        "response_format": "mp3",
     }
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.components.tts import (
+    ATTR_PREFERRED_FORMAT,
     ATTR_VOICE,
     DOMAIN as TTS_DOMAIN,
     TextToSpeechEntity,
@@ -156,7 +157,15 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
     # The media browser sorts by entity.name, not the device's friendly name.
     _attr_has_entity_name = False
     _attr_supported_languages = SUPPORTED_LANGUAGES
-    _attr_supported_options = [ATTR_VOICE, CONF_STEPS, CONF_SPEED]
+    # Home Assistant converts whatever comes back to preferred_format (MP3 by
+    # default); taking it here lets the server send lossless WAV for any other
+    # format, so a satellite asking for FLAC gets no MP3 round trip.
+    _attr_supported_options = [
+        ATTR_VOICE,
+        CONF_STEPS,
+        CONF_SPEED,
+        ATTR_PREFERRED_FORMAT,
+    ]
 
     def __init__(self, entry: TonicConfigEntry, speaker: ConfigSubentry) -> None:
         """Initialise the entity from its speaker subentry."""
@@ -221,7 +230,7 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
             )
 
         try:
-            audio = await async_synthesize(
+            spoken = await async_synthesize(
                 async_get_clientsession(self.hass),
                 self._entry.data[CONF_URL],
                 message,
@@ -229,6 +238,9 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
                 language=language,
                 steps=steps,
                 speed=speed,
+                audio_format="mp3"
+                if options.get(ATTR_PREFERRED_FORMAT, "mp3") == "mp3"
+                else "wav",
             )
         except TonicError as err:
             # 400/422: the server answered and refused this call (an unknown
@@ -244,7 +256,7 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
             return result
 
         _async_fallback_ended(self.hass, self._entry)
-        return "wav", audio
+        return spoken
 
     async def _async_fallback(self, message: str, engine_id: str) -> TtsAudioType:
         """Speak ``message`` with this speaker's fallback engine."""

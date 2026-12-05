@@ -24,8 +24,12 @@ CONF_FALLBACK_VOICE: Final = "fallback_voice"
 
 DEFAULT_VOICE: Final = "M1"
 DEFAULT_LANGUAGE: Final = "en"
-DEFAULT_STEPS: Final = 10
+DEFAULT_STEPS: Final = 5
 DEFAULT_SPEED: Final = 1.0
+
+# Quality presets offered in the speaker form; any other step count can still
+# be typed. Synthesis time grows with the steps, so 20 takes twice as long as 10.
+STEPS_PRESETS: Final = [5, 10, 20]
 
 # The server's own validation limits; anything outside them is a 422.
 STEPS_MIN: Final = 1

@@ -28,15 +28,15 @@
           "name": "Nosaukums",
           "voice": "Balss",
           "language": "Noklusējuma valoda",
-          "steps": "Kvalitātes soļi",
+          "steps": "Kvalitāte",
           "speed": "Ātrums"
         },
         "data_description": {
           "name": "Runātāja nosaukums Home Assistant, piemēram, Diktors. Atstājiet tukšu, lai lietotu balsi un valodu, piemēram, M1 (lv).",
           "voice": "Iebūvēta balss (M1-M5, F1-F5) vai serverī importēta.",
           "language": "Tiek lietota, ja izsaukumā valoda nav norādīta. Assist vienmēr nodod sava balss asistenta valodu.",
-          "steps": "Vairāk soļu skan nedaudz labāk, bet aizņem ilgāku laiku.",
-          "speed": "1.0 ir parasts ātrums."
+          "steps": "Labāka kvalitāte prasa ilgāku laiku. Varat ierakstīt arī soļu skaitu, 1-100.",
+          "speed": "1.0× ir parasts ātrums."
         },
         "sections": {
           "fallback": {
@@ -120,15 +120,15 @@
             "name": "Nosaukums",
             "voice": "Balss",
             "language": "Noklusējuma valoda",
-            "steps": "Kvalitātes soļi",
+            "steps": "Kvalitāte",
             "speed": "Ātrums"
           },
           "data_description": {
             "name": "Runātāja nosaukums Home Assistant, piemēram, Diktors. Atstājiet tukšu, lai lietotu balsi un valodu, piemēram, M1 (lv).",
             "voice": "Iebūvēta balss (M1-M5, F1-F5) vai serverī importēta.",
             "language": "Tiek lietota, ja izsaukumā valoda nav norādīta. Assist vienmēr nodod sava balss asistenta valodu.",
-            "steps": "Vairāk soļu skan nedaudz labāk, bet aizņem ilgāku laiku.",
-            "speed": "1.0 ir parasts ātrums."
+            "steps": "Labāka kvalitāte prasa ilgāku laiku. Varat ierakstīt arī soļu skaitu, 1-100.",
+            "speed": "1.0× ir parasts ātrums."
           },
           "sections": {
             "fallback": {
@@ -211,6 +211,15 @@
     "fallback_missing": {
       "title": "{name}: rezerves dzinējs vairs nepastāv",
       "description": "Runātāju {speakers} rezerves dzinējs vairs nepastāv, tāpēc, kamēr serveris nevar runāt, to izsaukumi beigsies ar kļūdu. Labojiet šos runātājus un izvēlieties citu dzinēju vai noņemiet rezerves dzinēju."
+    }
+  },
+  "selector": {
+    "steps": {
+      "options": {
+        "5": "Ātrā (5 soļi)",
+        "10": "Līdzsvarotā (10 soļi)",
+        "20": "Labākā (20 soļi)"
+      }
     }
   }
 }
