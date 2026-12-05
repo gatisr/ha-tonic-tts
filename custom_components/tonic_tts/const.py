@@ -55,6 +55,9 @@ MAX_CHARS: Final = 1200
 # least this many characters: the server keeps one intonation within a piece,
 # and the answer is written faster than it is spoken, so waiting costs nothing.
 STREAM_PIECE_CHARS: Final = 200
+# A long first sentence would hold back the start of speech, so the first piece
+# may also end at a clause (, : ; or a spaced dash) once it has this many characters.
+STREAM_FIRST_MIN_CHARS: Final = 15
 # The server's own pause between sentences, put back between pieces.
 STREAM_PAUSE_SECONDS: Final = 0.3
 

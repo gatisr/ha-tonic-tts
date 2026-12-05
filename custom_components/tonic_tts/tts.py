@@ -64,6 +64,7 @@ from .const import (
     SPEED_MIN,
     STEPS_MAX,
     STEPS_MIN,
+    STREAM_FIRST_MIN_CHARS,
     STREAM_PAUSE_SECONDS,
     STREAM_PIECE_CHARS,
     SUBENTRY_SPEAKER,
@@ -433,6 +434,9 @@ _SENTENCE_END = re.compile(
     r"(?<=[^\d\s][.!?…؟।])[\"'»”)\]]*\s+(?=\S)"
     r"|(?<=[\u3002\uff01\uff1f])(?![\u3002\uff01\uff1f])\s*(?=\S)|\n\s*"
 )
+# A clause ends at , : or ; or after a spaced dash, and only where a space
+# follows: "3,5" is a number, not a clause end.
+_CLAUSE_END = re.compile(r"(?<=[,:;])\s+(?=\S)|(?<=\s[-\u2013\u2014])\s+(?=\S)")
 
 _MP3_KBPS = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
 _MP3_RATES = (44100, 48000, 32000)
@@ -445,10 +449,17 @@ def _cut(text: str, *, first: bool) -> int:
         for m in _SENTENCE_END.finditer(text)
         if "\n" in m.group() or not text[m.end()].islower()
     ]
+    if first:
+        # Whichever comes first: the first sentence, or a clause long enough
+        # to be worth a piece of its own.
+        clauses = [
+            m.end()
+            for m in _CLAUSE_END.finditer(text)
+            if len(text[: m.start()].strip()) >= STREAM_FIRST_MIN_CHARS
+        ]
+        return min(ends[:1] + clauses[:1], default=0)
     if not ends:
         return 0
-    if first:
-        return ends[0]
     return ends[-1] if ends[-1] >= STREAM_PIECE_CHARS else 0
 
 

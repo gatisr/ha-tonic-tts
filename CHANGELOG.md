@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-05
+
+### Changed
+
+- A streamed answer starts speaking sooner when its first sentence is long: the first piece may now end at a comma, colon, semicolon or spaced dash (also " - ") once it is at least 15 characters long. Numbers such as "3,5" are never split, and later pieces still end at sentence ends.
+
 ## [1.2.0] - 2026-12-05
 
 ### Added
@@ -31,6 +37,7 @@ First release.
 - Server URL editable under **Reconfigure** without re-adding anything.
 - Brand icon and logo.
 
+[1.2.1]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.2.1
 [1.2.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.2.0
 [1.1.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.1.0
 [1.0.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.0.0

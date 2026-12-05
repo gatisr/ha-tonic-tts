@@ -559,6 +559,15 @@ async def test_stream_falls_back_mid_answer(
         ("Viens. Divi. Trīs", True, 7),
         ("Viens. Divi. Trīs", False, 0),  # later pieces gather sentences
         ("A" * 200 + ". B. C", False, 205),
+        # A long first sentence: the first piece ends at a long enough clause.
+        ("Labs, klausies: Divi draugi iet mežā", True, 16),
+        ("Labs, gatavs? Ir divi draugi, viens", True, 14),  # the sentence is first
+        ("Labi, tad", True, 0),  # too short a clause to go alone
+        ("Viens divi trīs \u2013 četri pieci", True, 18),
+        ("Viens divi trīs - četri pieci", True, 18),
+        ("Rīga-Jūrmala ir tuvu, tikai", True, 22),  # a hyphen in a word
+        ("Ceļš ir tieši 3,5 kilometri garš un", True, 0),  # a number, no clause
+        ("Labs, klausies: Divi. Trīs", False, 0),  # later pieces keep sentences
     ],
 )
 def test_sentence_cut(text: str, first: bool, cut: int) -> None:
