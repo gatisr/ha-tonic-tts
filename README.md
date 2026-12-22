@@ -162,7 +162,7 @@ python3.14 -m venv .venv
 .venv/bin/pytest --cov
 ```
 
-To release, set `version` in `manifest.json`, add a matching section to [CHANGELOG.md](CHANGELOG.md) and push a tag with `v` and the same number (for example `v1.0.1`). The release workflow checks both and publishes the GitHub release with the changelog section as notes.
+To release, set `version` in `manifest.json`, add a matching section to [CHANGELOG.md](CHANGELOG.md) and push a tag with `v` and the same number (for example `v1.0.1`). The release workflow checks both and publishes the GitHub release with the changelog section as notes. A release created by hand on GitHub works too: the workflow then only runs the checks.
 
 ## License
 
