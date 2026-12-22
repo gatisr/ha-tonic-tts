@@ -96,7 +96,7 @@ async def async_create_preview(
         SAMPLES.get(language, SAMPLES["en"]).format(name=name),
         voice=speaker[CONF_VOICE],
         language=language,
-        steps=speaker[CONF_STEPS],
+        steps=speaker.get(CONF_STEPS),
         speed=speaker[CONF_SPEED],
     )
     if PREVIEWS not in hass.data:

@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-22
+
+### Added
+
+- **Servers with several engines** (Tonic Studio 1.5.0, Tonic Metal 0.2.0): OmniVoice and VoXtream voices work next to Supertonic, each with its own languages and quality range. Long messages on these voices get more than the usual 45 s before the fallback takes over. Older servers work as before.
+- **Clear voice names** in the speaker form and in Assist: "Anna — your voice · OmniVoice", "M1 — Supertonic". Your own voices come first. Saved speakers keep their voice.
+- A clear error when a voice's engine is turned off on the server.
+
+### Changed
+
+- New speakers use the server's own quality setting ("Server default") instead of 5 steps. Existing speakers keep theirs; choose Fast (5) for the old speed.
+
+### Fixed
+
+- Reloading or removing the integration, or deleting its last speaker, while the fallback is active no longer causes errors or loses the message.
+- A message that switches to the fallback midway no longer has a break in the MP3 stream that some players refused.
+- An unexpected answer from the server no longer breaks setup or the speaker form.
+
 ## [1.2.1] - 2026-12-05
 
 ### Changed
@@ -37,7 +55,8 @@ First release.
 - Server URL editable under **Reconfigure** without re-adding anything.
 - Brand icon and logo.
 
-[1.2.1]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.2.1
-[1.2.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.2.0
-[1.1.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.1.0
-[1.0.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/1.0.0
+[1.3.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/v1.3.0
+[1.2.1]: https://github.com/gatisr/ha-tonic-tts/releases/tag/v1.2.1
+[1.2.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/v1.2.0
+[1.1.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/v1.1.0
+[1.0.0]: https://github.com/gatisr/ha-tonic-tts/releases/tag/v1.0.0

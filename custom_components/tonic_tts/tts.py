@@ -9,6 +9,7 @@ show it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +28,7 @@ from homeassistant.components.tts import (
     get_engine_instance,
 )
 from homeassistant.components.tts.const import DATA_TTS_MANAGER
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_LANGUAGE, CONF_URL
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -42,9 +43,17 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import TonicConfigEntry
-from .api import TonicError, async_synthesize
+from . import TonicConfigEntry, TonicData, live_data, store_catalog
+from .api import (
+    Catalog,
+    EngineDisabledError,
+    TonicError,
+    async_get_voices,
+    async_resolve_engines,
+    async_synthesize,
+)
 from .const import (
+    CONF_ENGINES,
     CONF_FALLBACK_ENGINE,
     CONF_FALLBACK_LANGUAGE,
     CONF_FALLBACK_VOICE,
@@ -58,7 +67,9 @@ from .const import (
     DOMAIN,
     ISSUE_FALLBACK_ACTIVE,
     ISSUE_FALLBACK_MISSING,
+    MAX_CHARS,
     MAX_REASON_CHARS,
+    REQUEST_TIMEOUT,
     RETRY_INTERVAL,
     SPEED_MAX,
     SPEED_MIN,
@@ -68,13 +79,140 @@ from .const import (
     STREAM_PAUSE_SECONDS,
     STREAM_PIECE_CHARS,
     SUBENTRY_SPEAKER,
-    SUPPORTED_LANGUAGES,
     fallback_issue_id,
     signal_fallback_changed,
 )
 from .entity import TonicEntity
 
 PARALLEL_UPDATES = 0
+
+
+def _async_report_missing(
+    hass: HomeAssistant, entry: TonicConfigEntry, missing: list[str]
+) -> None:
+    """Raise or clear the repair issue for speakers whose fallback is gone."""
+    # A deleted fallback engine is only noticed during an outage, too late.
+    issue_id = f"{ISSUE_FALLBACK_MISSING}_{entry.entry_id}"
+    if not missing:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        config_entry_id=entry.entry_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_FALLBACK_MISSING,
+        translation_placeholders={
+            "name": entry.title,
+            "speakers": ", ".join(sorted(missing)),
+        },
+    )
+
+
+def _probe_voice(first: str, voices: dict[str, str | None]) -> str:
+    """Pick the configured voice, else M1, else the server's first voice."""
+    if first in voices:
+        return first
+    # An engine without built-in voices (OmniVoice) has no M1.
+    if DEFAULT_VOICE in voices or not voices:
+        return DEFAULT_VOICE
+    return next(iter(voices))
+
+
+def _probe_language(catalog: Catalog, voice: str, first: str, language: str) -> str:
+    """Return the speaker's language if its voice's engine speaks it, else a language that does."""
+    engine = catalog.known_engine(voice)
+    languages = engine.languages if engine else []
+    if voice == first and (language in languages or not languages):
+        return language
+    return (
+        DEFAULT_LANGUAGE
+        if DEFAULT_LANGUAGE in languages or not languages
+        else languages[0]
+    )
+
+
+async def _async_read_catalog(
+    hass: HomeAssistant, entry: TonicConfigEntry, data: TonicData
+) -> Catalog:
+    """Read the server's catalog; the voices already known stand in for unreadable ones."""
+    session = async_get_clientsession(hass)
+    url = entry.data[CONF_URL]
+    known = data.catalog.voices
+
+    # Catalog reads never block the check: setup's rule.
+    async def _voices() -> dict[str, str | None]:
+        try:
+            return await async_get_voices(session, url)
+        except TonicError:  # keep the voices known; never replace what was not read
+            return known
+
+    voices, engines = await asyncio.gather(
+        _voices(), async_resolve_engines(session, url, entry.data.get(CONF_ENGINES))
+    )
+    return Catalog.from_engines(voices, engines)
+
+
+async def _async_check_recovery(hass: HomeAssistant, entry: TonicConfigEntry) -> None:
+    """Synthesize a tiny message; end the fallback if the server speaks again."""
+    speaker = next(
+        (
+            s.data
+            for s in entry.subentries.values()
+            if s.subentry_type == SUBENTRY_SPEAKER
+        ),
+        None,
+    )
+    if speaker is None:  # the last speaker was deleted while the fallback is active
+        return
+    first = speaker[CONF_VOICE]
+    if (data := live_data(entry)) is None:
+        return
+    catalog = await _async_read_catalog(hass, entry, data)
+    voice = _probe_voice(first, catalog.voices)
+    try:
+        await async_synthesize(
+            async_get_clientsession(hass),
+            entry.data[CONF_URL],
+            "OK",
+            voice=voice,
+            language=_probe_language(catalog, voice, first, speaker[CONF_LANGUAGE]),
+            steps=catalog.engine_of(voice).steps_min,
+            speed=DEFAULT_SPEED,
+        )
+    except TonicError:
+        return
+    # Unloaded or reloaded during the awaits above: the catalog is the old setup's.
+    if live_data(entry) is not data:
+        return
+    if not catalog.unknown:
+        store_catalog(entry, data, catalog)
+    _async_fallback_ended(hass, entry)
+
+
+def _async_track_recovery(hass: HomeAssistant, entry: TonicConfigEntry) -> None:
+    """Check periodically, while the fallback is in use, whether the server is back."""
+    # Home Assistant replays cached messages without asking the engine, so a
+    # house with only fixed announcements would never tell that the server is
+    # back. A tiny synthesis, not /v1/health: a hung model still answers that.
+    # The first speaker's voice if the server still has it, else its default
+    # one, so a voice removed on the server cannot fail the check.
+    checking = False  # a check still running makes the next tick skip
+
+    async def _async_retry(_now: datetime) -> None:
+        """While the fallback is in use, check whether the server speaks again."""
+        nonlocal checking
+        if not (data := live_data(entry)) or not data.fallback_active or checking:
+            return
+        checking = True
+        try:
+            await _async_check_recovery(hass, entry)
+        finally:
+            checking = False
+
+    entry.async_on_unload(async_track_time_interval(hass, _async_retry, RETRY_INTERVAL))
 
 
 async def async_setup_entry(
@@ -98,25 +236,7 @@ async def async_setup_entry(
                 engines.add(engine_id)
             else:
                 missing.append(subentry.title)
-
-    # A deleted fallback engine is only noticed during an outage, too late.
-    issue_id = f"{ISSUE_FALLBACK_MISSING}_{entry.entry_id}"
-    if missing:
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            issue_id,
-            config_entry_id=entry.entry_id,
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_FALLBACK_MISSING,
-            translation_placeholders={
-                "name": entry.title,
-                "speakers": ", ".join(sorted(missing)),
-            },
-        )
-    else:
-        ir.async_delete_issue(hass, DOMAIN, issue_id)
+    _async_report_missing(hass, entry, missing)
 
     @callback
     def _async_engine_changed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
@@ -128,29 +248,7 @@ async def async_setup_entry(
         async_track_entity_registry_updated_event(hass, engines, _async_engine_changed)
     )
 
-    # Home Assistant replays cached messages without asking the engine, so a
-    # house with only fixed announcements would never tell that the server is
-    # back. A tiny synthesis, not /v1/health: a hung model still answers that.
-    # A built-in voice, so a voice removed on the server cannot fail the check.
-    async def _async_retry(_now: datetime) -> None:
-        """While the fallback is in use, check whether the server speaks again."""
-        if not entry.runtime_data.fallback_active:
-            return
-        try:
-            await async_synthesize(
-                async_get_clientsession(hass),
-                entry.data[CONF_URL],
-                "OK",
-                voice=DEFAULT_VOICE,
-                language=DEFAULT_LANGUAGE,
-                steps=STEPS_MIN,
-                speed=DEFAULT_SPEED,
-            )
-        except TonicError:
-            return
-        _async_fallback_ended(hass, entry)
-
-    entry.async_on_unload(async_track_time_interval(hass, _async_retry, RETRY_INTERVAL))
+    _async_track_recovery(hass, entry)
 
 
 class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
@@ -161,7 +259,6 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
     # entity id automations point at.
     # The media browser sorts by entity.name, not the device's friendly name.
     _attr_has_entity_name = False
-    _attr_supported_languages = SUPPORTED_LANGUAGES
     # Home Assistant converts whatever comes back to preferred_format (MP3 by
     # default); taking it here lets the server send lossless WAV for any other
     # format, so a satellite asking for FLAC gets no MP3 round trip.
@@ -184,18 +281,37 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
         # audio made with the old ones is not replayed.
         self._defaults: dict[str, Any] = {
             ATTR_VOICE: speaker.data[CONF_VOICE],
-            CONF_STEPS: speaker.data[CONF_STEPS],
             CONF_SPEED: speaker.data[CONF_SPEED],
         }
+        if CONF_STEPS in speaker.data:
+            self._defaults[CONF_STEPS] = speaker.data[CONF_STEPS]
         self._attr_default_options = self._defaults
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, speaker.subentry_id)},
             entry_type=DeviceEntryType.SERVICE,
             name=self._attr_name,
             manufacturer="gatisr/ha-tonic-tts",
-            model=f"Voice {speaker.data[CONF_VOICE]}",
-            via_device_id=entry.runtime_data.server_device_id,
+            model=f"Voice {self._voice_label(entry, speaker.data[CONF_VOICE])}",
+            via_device_id=data.server_device_id if (data := live_data(entry)) else None,
         )
+
+    @staticmethod
+    def _voice_label(entry: TonicConfigEntry, voice: str) -> str:
+        data = live_data(entry)
+        return data.catalog.voice_label(voice, with_engine=False) if data else voice
+
+    @property
+    def supported_languages(self) -> list[str]:
+        """Follow the catalog, plus the speaker's own language.
+
+        Home Assistant refuses a language not listed before our code runs, so
+        the configured one is always listed: the server validates it and
+        refuses what it cannot speak (the fallback covers outages only).
+        """
+        data = live_data(self._entry)
+        languages = data.catalog.languages if data else []
+        own = self._attr_default_language
+        return languages if own in languages else [*languages, own]
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -214,8 +330,18 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
 
     @callback
     def async_get_supported_voices(self, language: str) -> list[Voice]:
-        """Return the server's voices; every voice speaks every language."""
-        return [Voice(name, name) for name in self._entry.runtime_data.voices]
+        """Return the server's voices whose engine speaks the language."""
+        data = live_data(self._entry)
+        if data is None:
+            return []
+        catalog = data.catalog
+        return [
+            Voice(name, catalog.voice_label(name))
+            for name in catalog.ordered_voices()
+            # An engine not in the list is not checked, as in the form.
+            if (engine := catalog.known_engine(name)) is None
+            or language in engine.languages
+        ]
 
     async def async_get_tts_audio(
         self, message: str, language: str, options: dict[str, Any]
@@ -286,32 +412,35 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
                     yield pause
                     # Converted even from MP3: players stumble where the sample
                     # rate or MPEG version changes mid-stream.
-                    async for chunk in _async_convert_audio(
+                    async for chunk in _async_to_mp3(
                         self.hass,
                         fallback_extension,
-                        _async_once(more),
-                        extension,
-                        to_sample_rate=rate,
-                        to_sample_channels=channels,
-                        to_bitrate=kbps,
+                        more,
+                        rate=rate,
+                        channels=channels,
+                        kbps=kbps,
                     ):
                         yield chunk
                     return
-                yield pause + more
+                yield pause + more[_id3_size(more) :]
 
         return TTSAudioResponse(extension, data_gen())
 
-    def _settings(self, options: dict[str, Any]) -> tuple[str, int, float]:
+    def _settings(self, options: dict[str, Any]) -> tuple[str, int | None, float]:
         """Return the voice, steps and speed of a call, or raise for impossible ones."""
         settings = {**self._defaults, **options}
         try:
-            steps = int(settings[CONF_STEPS])
+            # No steps: the server uses its engine's default.
+            steps = int(settings[CONF_STEPS]) if CONF_STEPS in settings else None
             speed = float(settings[CONF_SPEED])
         except (TypeError, ValueError, OverflowError) as err:
             raise ServiceValidationError(f"Invalid steps or speed: {err}") from err
         # Checked here, not by the server: a call that asks for the impossible
         # is the caller's mistake and must not look like an outage.
-        if not (STEPS_MIN <= steps <= STEPS_MAX and SPEED_MIN <= speed <= SPEED_MAX):
+        if not (
+            (steps is None or STEPS_MIN <= steps <= STEPS_MAX)
+            and SPEED_MIN <= speed <= SPEED_MAX
+        ):
             raise ServiceValidationError(
                 f"steps must be {STEPS_MIN}-{STEPS_MAX} and speed {SPEED_MIN}-{SPEED_MAX}"
             )
@@ -321,11 +450,17 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
         self,
         message: str,
         language: str,
-        settings: tuple[str, int, float],
+        settings: tuple[str, int | None, float],
         audio_format: str,
     ) -> tuple[str, bytes]:
         """Synthesise ``message`` on the server, or raise TonicError."""
         voice, steps, speed = settings
+        data = live_data(self._entry)
+        timeout = (
+            data.catalog.synthesis_timeout(voice, min(len(message), MAX_CHARS))
+            if data
+            else REQUEST_TIMEOUT
+        )
         return await async_synthesize(
             async_get_clientsession(self.hass),
             self._entry.data[CONF_URL],
@@ -335,6 +470,7 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
             steps=steps,
             speed=speed,
             audio_format=audio_format,
+            total_seconds=timeout,
         )
 
     async def _async_fallback_or_raise(
@@ -346,6 +482,11 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
         # (a proxy's 401/404, a 429) still fall back. A removed engine has
         # its own repair card.
         engine_id = self._fallback_engine_id
+        if isinstance(err, EngineDisabledError):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="engine_disabled",
+            ) from err
         if err.status in (400, 422) or not engine_id:
             raise HomeAssistantError(f"Tonic TTS failed: {err}") from err
         # Noted only once the fallback spoke: the card says it is speaking.
@@ -398,9 +539,8 @@ class TonicTTSEntity(TonicEntity, TextToSpeechEntity):
         """Raise or refresh the repair issue after the fallback spoke for the server."""
         # The entry may have unloaded during the slow synthesis; its runtime
         # data is gone then, but the audio is still worth returning.
-        if self._entry.state is not ConfigEntryState.LOADED:
+        if (data := live_data(self._entry)) is None:
             return
-        data = self._entry.runtime_data
         data.fallback_active = True
         data.last_fallback_at = dt_util.utcnow().isoformat()
         data.last_fallback_reason = str(err)[:MAX_REASON_CHARS]
@@ -438,8 +578,24 @@ _SENTENCE_END = re.compile(
 # follows: "3,5" is a number, not a clause end.
 _CLAUSE_END = re.compile(r"(?<=[,:;])\s+(?=\S)|(?<=\s[-\u2013\u2014])\s+(?=\S)")
 
+# Layer III bitrates (kbps) of MPEG-1 and of MPEG-2/2.5, and MPEG-1's sample rates.
 _MP3_KBPS = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+_MP3_KBPS_V2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
 _MP3_RATES = (44100, 48000, 32000)
+_MPEG_1, _MPEG_2, _MPEG_2_5 = 3, 2, 0  # version bits of the header's second byte
+# MPEG-2 halves the base sample rates, MPEG-2.5 quarters them (shift right).
+_MP3_RATE_SHIFT = {_MPEG_1: 0, _MPEG_2: 1, _MPEG_2_5: 2}
+# Side info bytes after the 4-byte header, as (stereo, mono): where an Info/Xing tag starts.
+_MP3_SIDE_V1, _MP3_SIDE_V2 = (32, 17), (17, 9)
+_MP3_HEADER_BYTES = 4
+_MP3_CRC_BYTES = 2  # after the header, when the protection bit is 0
+_MP3_NO_CRC, _MP3_PADDING_BIT, _MP3_SYNC_BYTE, _MP3_NO_PADDING = 1, 0x02, 0xFF, 0xFD
+_XING_TAGS = (b"Info", b"Xing")
+_ID3_HEADER_BYTES, _ID3_SIZE_BITS = 10, 7  # the tag's size is 4 "syncsafe" bytes
+_ID3_SIZE_OFFSET = 6  # after "ID3", version (2) and flags (1)
+_MP3_SYNC, _MP3_LAYER_3, _MP3_RESERVED_VERSION = 0x7FF, 1, 1
+_MP3_SAMPLES_V1, _MP3_SAMPLES_V2 = 1152, 576  # per frame
+_MP3_FRAME_BYTES_V1, _MP3_FRAME_BYTES_V2 = 144_000, 72_000  # per kbps and Hz
 
 
 def _cut(text: str, *, first: bool) -> int:
@@ -484,48 +640,127 @@ async def _async_once(audio: bytes) -> AsyncGenerator[bytes]:
     yield audio
 
 
-def _mp3_format(mp3: bytes) -> tuple[bytes, int, int, int] | None:
-    """Return the first frame's header, kbps, sample rate and channels."""
-    # tonic-studio sends bare frames; servers encoding with ffmpeg put an ID3v2
-    # tag before the first one.
-    if mp3.startswith(b"ID3") and len(mp3) >= 10:
-        mp3 = mp3[10 + (mp3[6] << 21 | mp3[7] << 14 | mp3[8] << 7 | mp3[9]) :]
-    # shortcut: MPEG-1 Layer III without CRC only (44.1 kHz models); any other
-    # audio joins without a pause or a format to match.
-    if len(mp3) < 4 or mp3[0] != 0xFF or mp3[1] != 0xFB:
+def _id3_size(head: bytes) -> int:
+    """Return the length of the ID3v2 tag ``head`` starts with, or 0."""
+    if not head.startswith(b"ID3") or len(head) < _ID3_HEADER_BYTES:
+        return 0
+    size = 0
+    for byte in head[_ID3_SIZE_OFFSET:_ID3_HEADER_BYTES]:
+        size = size << _ID3_SIZE_BITS | byte
+    return _ID3_HEADER_BYTES + size
+
+
+def _mp3_frame(mp3: bytes) -> tuple[bytes, int, int, int, int] | None:
+    """Return the header, kbps, sample rate, channels and byte length of the frame at the start."""
+    if len(mp3) < _MP3_HEADER_BYTES or (mp3[0] << 3 | mp3[1] >> 5) != _MP3_SYNC:
+        return None
+    version, layer = (mp3[1] >> 3) & 3, (mp3[1] >> 1) & 3
+    if layer != _MP3_LAYER_3 or version == _MP3_RESERVED_VERSION:
         return None
     kbps_index, rate_index = mp3[2] >> 4, (mp3[2] >> 2) & 3
-    if not 0 < kbps_index < len(_MP3_KBPS) or rate_index >= len(_MP3_RATES):
+    table = _MP3_KBPS if version == _MPEG_1 else _MP3_KBPS_V2
+    if not 0 < kbps_index < len(table) or rate_index >= len(_MP3_RATES):
         return None
+    rate = _MP3_RATES[rate_index] >> _MP3_RATE_SHIFT[version]
+    kbps = table[kbps_index]
+    per_kbps = _MP3_FRAME_BYTES_V1 if version == _MPEG_1 else _MP3_FRAME_BYTES_V2
+    size = per_kbps * kbps // rate + bool(mp3[2] & _MP3_PADDING_BIT)
     channels = 1 if mp3[3] >> 6 == 3 else 2
-    return mp3[:4], _MP3_KBPS[kbps_index], _MP3_RATES[rate_index], channels
+    return mp3[:_MP3_HEADER_BYTES], kbps, rate, channels, size
+
+
+def _mp3_format(mp3: bytes) -> tuple[bytes, int, int, int] | None:
+    """Return the first audio frame's header, kbps, sample rate and channels."""
+    # tonic-studio sends bare frames; servers encoding with ffmpeg put an ID3v2
+    # tag before the first one, and an Info/Xing frame (not audio, and with a
+    # bitrate of its own) after it.
+    mp3 = mp3[_id3_size(mp3) :]
+    if not (frame := _mp3_frame(mp3)):
+        return None
+    header, _, _, channels, size = frame
+    side = (_MP3_SIDE_V1 if (header[1] >> 3) & 3 == _MPEG_1 else _MP3_SIDE_V2)[
+        channels == 1
+    ]
+    crc = 0 if header[1] & _MP3_NO_CRC else _MP3_CRC_BYTES
+    if mp3.startswith(_XING_TAGS, _MP3_HEADER_BYTES + crc + side):
+        frame = _mp3_frame(mp3[size:])
+    return frame[:4] if frame else None
+
+
+def _async_to_mp3(
+    hass: HomeAssistant,
+    source: str,
+    audio: bytes,
+    *,
+    rate: int | None,
+    channels: int | None,
+    kbps: int | None,
+) -> AsyncGenerator[bytes]:
+    """Convert ``audio`` to MP3 shaped like the stream so far, without ffmpeg's ID3 tag."""
+    return _async_without_id3(
+        _async_convert_audio(
+            hass,
+            source,
+            _async_once(audio),
+            "mp3",
+            to_sample_rate=rate,
+            to_sample_channels=channels,
+            to_bitrate=kbps,
+        )
+    )
+
+
+async def _async_without_id3(chunks: AsyncIterator[bytes]) -> AsyncGenerator[bytes]:
+    """Drop a leading ID3v2 tag: in the middle of a joined stream it would break decoders."""
+    head, skip = b"", None
+    async for chunk in chunks:
+        data = chunk
+        if skip is None:
+            head += chunk
+            if len(head) < _ID3_HEADER_BYTES:
+                continue
+            skip, data, head = _id3_size(head), head, b""
+        cut = min(skip, len(data))
+        skip -= cut
+        if data[cut:]:
+            yield data[cut:]
+    if head:  # too short to hold a tag
+        yield head
 
 
 def _mp3_silence(mp3: bytes, seconds: float) -> bytes:
     """Return silent frames shaped like the first frame of ``mp3``.
 
     A frame whose side info is all zeros carries no sound. Copying the first
-    frame's header keeps bitrate and sample rate, so decoders see one stream.
+    frame's header keeps version, bitrate and sample rate: decoders see one stream.
     """
     if not (mp3_format := _mp3_format(mp3)):
         return b""
     header, kbps, rate, _ = mp3_format
-    size = 144_000 * kbps // rate
-    # Without the padding bit, every frame is exactly ``size`` bytes.
-    frame = bytes((0xFF, 0xFB, header[2] & 0xFD, header[3])) + bytes(size - 4)
-    return frame * round(seconds * rate / 1152)
+    v1 = (header[1] >> 3) & 3 == _MPEG_1
+    size = (_MP3_FRAME_BYTES_V1 if v1 else _MP3_FRAME_BYTES_V2) * kbps // rate
+    # Without the padding bit, every frame is exactly ``size`` bytes; no CRC.
+    frame = bytes(
+        (
+            _MP3_SYNC_BYTE,
+            header[1] | _MP3_NO_CRC,
+            header[2] & _MP3_NO_PADDING,
+            header[3],
+        )
+    ) + bytes(size - _MP3_HEADER_BYTES)
+    return frame * round(seconds * rate / (_MP3_SAMPLES_V1 if v1 else _MP3_SAMPLES_V2))
 
 
 @callback
 def _async_fallback_ended(hass: HomeAssistant, entry: TonicConfigEntry) -> None:
     """Clear the repair issue and the fallback state once the server speaks."""
-    if entry.state is not ConfigEntryState.LOADED:
+    if (data := live_data(entry)) is None:
         return
     # Unconditional: the issue outlives a restart, the flag may not.
     ir.async_delete_issue(hass, DOMAIN, fallback_issue_id(entry.entry_id))
-    if not entry.runtime_data.fallback_active:
+    if not data.fallback_active:
         return
-    entry.runtime_data.fallback_active = False
+    data.fallback_active = False
     _async_forget_cached_audio(hass, entry.entry_id)
     async_dispatcher_send(hass, signal_fallback_changed(entry.entry_id))
 

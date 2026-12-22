@@ -33,10 +33,10 @@
         },
         "data_description": {
           "name": "What the speaker is called in Home Assistant, for example Narrator. Leave empty to use the voice and language, for example M1 (lv).",
-          "voice": "A built-in voice (M1-M5, F1-F5) or one imported on the server.",
+          "voice": "A voice from the server.",
           "language": "Used when a call does not name a language. Assist always passes the language of its pipeline.",
-          "steps": "Better quality takes longer to make. You can also type a number of steps, 1-100.",
-          "speed": "1.0× is normal speed."
+          "steps": "Better quality takes longer to make. You can also type a number of steps, within the server's range.",
+          "speed": "1.0× is normal speed. Not used by engines without speed control (OmniVoice, VoXtream)."
         },
         "sections": {
           "fallback": {
@@ -97,7 +97,9 @@
       "cannot_connect": "Could not reach the server. Check the URL and that it is running.",
       "fallback_not_found": "This engine is not loaded right now. Enable or reload it, or pick another one.",
       "already_configured": "Another entry already uses this server.",
-      "voice_required": "Enter a voice."
+      "voice_required": "Enter a voice.",
+      "language_not_supported": "This voice's engine does not speak this language.",
+      "steps_out_of_range": "Steps outside the range of this voice's engine."
     },
     "abort": {
       "already_configured": "This server is already set up. Add speakers to it from its integration page.",
@@ -125,10 +127,10 @@
           },
           "data_description": {
             "name": "What the speaker is called in Home Assistant, for example Narrator. Leave empty to use the voice and language, for example M1 (lv).",
-            "voice": "A built-in voice (M1-M5, F1-F5) or one imported on the server.",
+            "voice": "A voice from the server.",
             "language": "Used when a call does not name a language. Assist always passes the language of its pipeline.",
-            "steps": "Better quality takes longer to make. You can also type a number of steps, 1-100.",
-            "speed": "1.0× is normal speed."
+            "steps": "Better quality takes longer to make. You can also type a number of steps, within the server's range.",
+            "speed": "1.0× is normal speed. Not used by engines without speed control (OmniVoice, VoXtream)."
           },
           "sections": {
             "fallback": {
@@ -192,7 +194,9 @@
       },
       "error": {
         "fallback_not_found": "This engine is not loaded right now. Enable or reload it, or pick another one.",
-        "voice_required": "Enter a voice."
+        "voice_required": "Enter a voice.",
+        "language_not_supported": "This voice's engine does not speak this language.",
+        "steps_out_of_range": "Steps outside the range of this voice's engine."
       }
     }
   },
@@ -216,10 +220,16 @@
   "selector": {
     "steps": {
       "options": {
+        "default": "Server default",
         "5": "Fast (5 steps)",
         "10": "Balanced (10 steps)",
         "20": "Best (20 steps)"
       }
+    }
+  },
+  "exceptions": {
+    "engine_disabled": {
+      "message": "The engine of this voice is switched off on the server. Enable it in Tonic Studio or choose another voice."
     }
   }
 }

@@ -29,6 +29,14 @@ WAV = b"RIFF\x24\x00\x00\x00WAVEfmt "
 TTS_ENTITY = "tts.tonic_narrator"
 SENSOR_ENTITY = "binary_sensor.tonic_fallback_active"
 BACKUP_ENTITY = "tts.backup"
+# What released servers answer for a route they do not have.
+NOT_FOUND_ENVELOPE = {
+    "error": {
+        "message": "no route for /api/engines",
+        "type": "invalid_request_error",
+        "code": "not_found",
+    }
+}
 
 
 @pytest.fixture
@@ -42,23 +50,50 @@ def mock_server(
     *,
     up: bool = True,
     tts: dict[str, Any] | None = None,
+    engines: list[dict[str, Any]] | None = None,
+    voices: list[str] | dict[str, str] | None = None,
+    styles: list[dict[str, Any]] | None = None,
+    health: dict[str, Any] | None = None,
 ) -> None:
-    """Register the server's endpoints; ``tts`` overrides the synthesis answer."""
+    """Register the server's endpoints; ``tts`` overrides the synthesis answer.
+
+    ``engines`` is the /api/engines answer and ``voices`` maps names to engines
+    (a plain list names none); without engines the server is an old one
+    that answers 404.
+    """
     aioclient_mock.clear_requests()
     if not up:
         for method, path in (
             ("get", "/v1/health"),
             ("get", "/v1/styles"),
+            ("get", "/api/engines"),
             ("post", "/v1/tts"),
         ):
             aioclient_mock.request(method, f"{URL}{path}", exc=TimeoutError())
         return
     aioclient_mock.get(
         f"{URL}/v1/health",
-        json={"status": "ok", "model": "supertonic-3", "version": "1.3.1"},
+        json=health or {"status": "ok", "model": "supertonic-3", "version": "1.3.1"},
+    )
+    engine_of = isinstance(voices, dict)
+    aioclient_mock.get(
+        f"{URL}/v1/styles",
+        json={
+            "styles": styles
+            if styles is not None
+            else [
+                {"name": name, **({"engine": voices[name]} if engine_of else {})}
+                for name in voices or ["F1", "M3"]
+            ]
+        },
     )
     aioclient_mock.get(
-        f"{URL}/v1/styles", json={"styles": [{"name": "F1"}, {"name": "M3"}]}
+        f"{URL}/api/engines",
+        **(
+            {"json": engines}
+            if engines
+            else {"status": 404, "json": NOT_FOUND_ENVELOPE}
+        ),
     )
     aioclient_mock.post(f"{URL}/v1/tts", **(tts or {"content": WAV}))
 
@@ -110,8 +145,32 @@ async def backup_tts(hass: HomeAssistant) -> BackupTTS:
     return entity
 
 
+# What a server answers on /api/engines for its engines.
+SUPERTONIC_ENGINE = {
+    "name": "supertonic",
+    "languages": [{"code": "en", "name": "en"}, {"code": "da", "name": "da"}],
+    "steps": {"default": 10, "min": 1, "max": 100},
+    "supports_speed": True,
+    "cloning": False,
+}
+OMNIVOICE_ENGINE = {
+    "name": "omnivoice",
+    "languages": [
+        {"code": "lv", "name": "latvian"},
+        {"code": "en", "name": "english"},
+        {"code": "na", "name": "unknown"},
+    ],
+    "steps": {"default": 16, "min": 8, "max": 32},
+    "supports_speed": False,
+    "cloning": True,
+    "builtin_rules": False,
+    "chunk_chars": {"min": 20, "max": 250},
+}
+
 SPEAKER = {CONF_VOICE: "M3", CONF_LANGUAGE: "lv", CONF_STEPS: 10, CONF_SPEED: 1.0}
 SPEAKER_ID = "speaker-narrator"
+# A minimal ID3v2 tag (2 bytes of body), as ffmpeg puts before converted MP3.
+ID3_TAG = b"ID3\x04\x00\x00\x00\x00\x00\x02ab"
 
 
 @pytest.fixture

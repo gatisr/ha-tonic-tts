@@ -10,7 +10,10 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant.typing import ClientSessionGenerator
 
+from custom_components.tonic_tts.api import Catalog, Engine
+from custom_components.tonic_tts.config_flow import _steps_field
 from custom_components.tonic_tts.const import (
+    CONF_ENGINES,
     CONF_FALLBACK_ENGINE,
     CONF_FALLBACK_LANGUAGE,
     CONF_FALLBACK_VOICE,
@@ -19,6 +22,7 @@ from custom_components.tonic_tts.const import (
     CONF_VOICE,
     DOMAIN,
     SECTION_FALLBACK,
+    STEPS_SERVER_DEFAULT,
     SUBENTRY_SPEAKER,
 )
 from custom_components.tonic_tts.preview import MAX_PREVIEWS, async_create_preview
@@ -31,8 +35,10 @@ from homeassistant.setup import async_setup_component
 
 from .conftest import (
     BACKUP_ENTITY,
+    OMNIVOICE_ENGINE,
     SPEAKER,
     SPEAKER_ID,
+    SUPERTONIC_ENGINE,
     TTS_ENTITY,
     URL,
     BackupTTS,
@@ -123,7 +129,7 @@ async def test_user_flow(
     assert (entry.title, entry.unique_id, entry.data) == (
         "Tonic",
         URL,
-        {CONF_URL: URL},
+        {CONF_URL: URL, CONF_ENGINES: []},  # old server, remembered
     )
     [speaker] = entry.subentries.values()
     assert (speaker.subentry_type, speaker.title) == (SUBENTRY_SPEAKER, title)
@@ -157,13 +163,56 @@ async def test_user_flow_suggests_hass_language(
     hass.config.language = "lv"
     result = await _to_speaker_form(hass)
     assert _suggested(result) == {
-        CONF_VOICE: "M1",
+        CONF_VOICE: "M1",  # old server: as released, whatever its list holds
         CONF_LANGUAGE: "lv",
-        CONF_STEPS: "5",
+        CONF_STEPS: "5",  # old server: as released
     }
     schema = result["data_schema"].schema
     [fallback] = [key for key in schema if key == SECTION_FALLBACK]
     assert schema[fallback].options["collapsed"] is True
+
+
+async def test_user_flow_language_from_default_voice_engine(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """HA's language only counts if the suggested voice's engine speaks it."""
+    hass.config.language = "lv"
+    mock_server(
+        aioclient_mock,
+        engines=[SUPERTONIC_ENGINE, OMNIVOICE_ENGINE],
+        voices={"M1": "supertonic", "Rita": "omnivoice"},
+    )
+    result = await _to_speaker_form(hass)
+    assert _suggested(result)[CONF_VOICE] == "M1"
+    assert _suggested(result)[CONF_LANGUAGE] == "en"  # lv is OmniVoice's only
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**SPEAKER_FORM, CONF_VOICE: "M1", CONF_LANGUAGE: "en"}
+    )
+    assert not result.get("errors")
+
+
+async def test_user_flow_omnivoice_engine(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The server's engine sets languages, step presets and the first voice."""
+    mock_server(
+        aioclient_mock,
+        engines=[OMNIVOICE_ENGINE],
+        voices={"Rita": "omnivoice", "Anna": "omnivoice"},
+    )
+    result = await _to_speaker_form(hass)
+    assert _suggested(result)[CONF_VOICE] == "Rita"
+    assert _suggested(result)[CONF_STEPS] == "default"
+    schema = result["data_schema"].schema
+    [steps] = [key for key in schema if key == CONF_STEPS]
+    # Presets 5, 10 and 20 clamped to 8-32; 5 is dropped.
+    assert schema[steps].validators[0].config["options"] == ["default", "10", "20"]
+    [language] = [key for key in schema if key == CONF_LANGUAGE]
+    assert schema[language].config["languages"] == ["lv", "en"]
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**SPEAKER_FORM, CONF_VOICE: "Rita", CONF_STEPS: "40"}
+    )
+    assert result["errors"] == {CONF_STEPS: "steps_out_of_range"}
 
 
 async def test_user_flow_cannot_connect(
@@ -530,16 +579,140 @@ async def test_refuses_blank_voice(
     assert result["errors"] == {CONF_VOICE: "voice_required"}
 
 
-@pytest.mark.parametrize("steps", ["0", "101", "many"])
 async def test_refuses_impossible_steps(
-    hass: HomeAssistant, server: AiohttpClientMocker, steps: str
+    hass: HomeAssistant, server: AiohttpClientMocker
 ) -> None:
-    """A typed-in step count outside what the server accepts is refused."""
+    """A typed-in step count outside the voice's engine range is refused."""
     result = await _to_speaker_form(hass)
-    with pytest.raises(InvalidData):
-        await hass.config_entries.flow.async_configure(
-            result["flow_id"], {**SPEAKER_FORM, CONF_STEPS: steps}
-        )
+    # An old server has the released schema: Coerce(int) and Range, no "default".
+    for steps in ("many", "default", "0", "101"):
+        with pytest.raises(InvalidData):
+            await hass.config_entries.flow.async_configure(
+                result["flow_id"], {**SPEAKER_FORM, CONF_STEPS: steps}
+            )
+
+
+@pytest.mark.parametrize("steps", ["0", "-3", "100000"])
+async def test_unknown_engine_steps_are_ranged(
+    hass: HomeAssistant,
+    server: AiohttpClientMocker,
+    config_entry: MockConfigEntry,
+    steps: str,
+) -> None:
+    """A voice of an unknown engine still gets the global step range."""
+    await setup_entry(hass, config_entry)
+    mock_server(server, engines=[SUPERTONIC_ENGINE], voices={"F1": "supertonic"})
+    result = await _start_speaker_flow(hass, config_entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**SPEAKER_FORM, CONF_VOICE: "Unknown", CONF_STEPS: steps}
+    )
+    assert result["errors"] == {CONF_STEPS: "steps_out_of_range"}
+
+
+def test_unknown_engine_has_no_step_presets() -> None:
+    """A voice of an engine the list lacks gets no presets of the first engine."""
+    engines = [Engine("omnivoice", ["en"], 8, 8, 32)]
+    catalog = Catalog({"M3": "omnivoice", "Other": "voxtream"}, engines)
+    for voice, options in (("M3", ["default", "10", "20"]), ("Other", ["default"])):
+        [(_, field)] = _steps_field(catalog, voice).items()
+        assert field.validators[0].config["options"] == options
+
+
+async def test_voice_of_unlisted_engine_is_not_checked(
+    hass: HomeAssistant, server: AiohttpClientMocker, config_entry: MockConfigEntry
+) -> None:
+    """A voice whose engine the list lacks is not held to another engine's languages."""
+    mock_server(
+        server,
+        engines=[SUPERTONIC_ENGINE, OMNIVOICE_ENGINE],
+        voices={"M3": "supertonic", "lv-female": "voxtream"},
+    )
+    await setup_entry(hass, config_entry)
+    result = await _start_speaker_flow(hass, config_entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {**SPEAKER_FORM, CONF_VOICE: "lv-female", CONF_LANGUAGE: "lv"},
+    )
+    assert not result.get("errors")
+
+
+async def test_old_server_steps_field_is_released(
+    hass: HomeAssistant, server: AiohttpClientMocker
+) -> None:
+    """On an old server the form defaults to 5 and a submit without steps stores 5."""
+    result = await _to_speaker_form(hass)
+    assert _suggested(result)[CONF_STEPS] == "5"
+    [steps] = [key for key in result["data_schema"].schema if key == CONF_STEPS]
+    assert steps.default() == "5"
+    form = {k: v for k, v in SPEAKER_FORM.items() if k != CONF_STEPS}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], form)
+    assert result["step_id"] == "listen"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "save"}
+    )
+    [speaker] = result["result"].subentries.values()
+    assert speaker.data[CONF_STEPS] == 5
+
+
+async def test_edit_speaker_with_server_down_skips_engine_checks(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    config_entry: MockConfigEntry,
+) -> None:
+    """A voice whose engine is unknown (server down) is validated by the server."""
+    engine = {
+        "name": "supertonic",
+        "languages": ["lv"],
+        "steps_default": 5,
+        "steps_min": 1,
+        "steps_max": 10,
+    }
+    hass.config_entries.async_update_entry(
+        config_entry,
+        data={
+            **config_entry.data,
+            CONF_ENGINES: [engine, {**engine, "name": "other", "languages": ["en"]}],
+        },
+    )
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        config_entry.subentries[SPEAKER_ID],
+        data={**SPEAKER, CONF_LANGUAGE: "en", CONF_STEPS: 20},
+    )
+    mock_server(aioclient_mock, up=False)
+    await setup_entry(hass, config_entry)
+
+    result = await config_entry.start_subentry_reconfigure_flow(hass, SPEAKER_ID)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {**SPEAKER_FORM, CONF_LANGUAGE: "en", CONF_STEPS: "20", CONF_VOICE: "M3"},
+    )
+    # Past validation; the preview then fails, as the server is down.
+    assert result["step_id"] == "listen_failed"
+
+
+async def test_edit_speaker_with_unknown_server_keeps_server_default(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    config_entry: MockConfigEntry,
+) -> None:
+    """Server down at setup, nothing stored: not an old server, so no steps 5."""
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        config_entry.subentries[SPEAKER_ID],
+        data={CONF_VOICE: "M3", CONF_LANGUAGE: "af", CONF_SPEED: 1.0},
+    )
+    mock_server(aioclient_mock, up=False)
+    await setup_entry(hass, config_entry)
+
+    result = await config_entry.start_subentry_reconfigure_flow(hass, SPEAKER_ID)
+    assert _suggested(result)[CONF_STEPS] == STEPS_SERVER_DEFAULT
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {**SPEAKER_FORM, CONF_LANGUAGE: "af", CONF_STEPS: STEPS_SERVER_DEFAULT},
+    )
+    # Past validation (language and steps); the preview then fails.
+    assert result["step_id"] == "listen_failed"
 
 
 async def test_add_speaker_reads_voices_again(
@@ -547,14 +720,13 @@ async def test_add_speaker_reads_voices_again(
 ) -> None:
     """A voice imported on the server after setup shows up without a reload."""
     await setup_entry(hass, config_entry)
-    server.clear_requests()
-    server.get(f"{URL}/v1/styles", json={"styles": [{"name": "F1"}, {"name": "Rita"}]})
+    mock_server(server, voices=["F1", "Rita"])
 
     result = await _start_speaker_flow(hass, config_entry)
     schema = result["data_schema"].schema
     [voice] = [key for key in schema if key == CONF_VOICE]
-    assert schema[voice].config["options"] == ["F1", "Rita"]
-    assert config_entry.runtime_data.voices == ["F1", "Rita"]
+    assert [o["value"] for o in schema[voice].config["options"]] == ["F1", "Rita"]
+    assert config_entry.runtime_data.catalog.voices == {"F1": None, "Rita": None}
 
 
 @pytest.mark.parametrize(
@@ -620,6 +792,31 @@ async def test_reconfigure_server_url(
     assert config_entry.title == new_title
 
 
+async def test_reconfigure_keeps_engines_unless_url_moves(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    config_entry: MockConfigEntry,
+) -> None:
+    """Same URL keeps the stored engines; a new server drops them."""
+    mock_server(aioclient_mock, engines=[SUPERTONIC_ENGINE, OMNIVOICE_ENGINE])
+    await setup_entry(hass, config_entry)
+    engines = config_entry.data[CONF_ENGINES]
+    assert engines
+    # Server down: the reload cannot fetch the engines back.
+    mock_server(aioclient_mock, up=False)
+    aioclient_mock.get(f"{OTHER_URL}/v1/health", json={"status": "ok"})
+    aioclient_mock.get(f"{OTHER_URL}/v1/styles", json={"styles": []})
+
+    for url, kept in ((URL, True), (OTHER_URL, False)):
+        result = await config_entry.start_reconfigure_flow(hass)
+        await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_URL: url}
+        )
+        await hass.async_block_till_done()
+        assert (config_entry.data.get(CONF_ENGINES) == engines) is kept
+        assert config_entry.data[CONF_URL] == url
+
+
 @pytest.mark.parametrize(
     ("other_entry", "error"), [(True, "already_configured"), (False, "cannot_connect")]
 )
@@ -643,4 +840,35 @@ async def test_reconfigure_rejects_server_url(
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_URL: error}
-    assert config_entry.data == {CONF_URL: URL}
+    assert config_entry.data == {
+        CONF_URL: URL,
+        CONF_ENGINES: [],
+    }  # old server, remembered
+
+
+@pytest.mark.parametrize("status", [500, 403, 405])
+async def test_user_flow_unreadable_engines_still_adds_server(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: int
+) -> None:
+    """An error other than 404 on /api/engines still lets the server be added."""
+    mock_server(aioclient_mock)
+    aioclient_mock.get(f"{URL}/api/engines", status=status)
+    result = await _start_user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: URL}
+    )
+    assert result["step_id"] == "speaker"
+
+
+@pytest.mark.parametrize("code", [5, None, ""])
+async def test_garbage_language_code_refuses_engine_list(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, code: Any
+) -> None:
+    """A language that is not text is a bad catalog: the engine list is refused and the server stays unknown."""
+    engine = {**OMNIVOICE_ENGINE, "languages": [{"code": "lv"}, {"code": code}]}
+    mock_server(aioclient_mock, engines=[engine], voices={"Rita": "omnivoice"})
+    result = await _start_user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: URL}
+    )
+    assert result["step_id"] == "speaker"

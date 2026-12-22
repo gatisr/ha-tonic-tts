@@ -13,13 +13,14 @@ from pytest_homeassistant.test_util.aiohttp import (
 from custom_components.tonic_tts.api import (
     TonicError,
     async_check_health,
+    async_get_engines,
     async_get_voices,
     async_synthesize,
 )
 from custom_components.tonic_tts.const import MAX_CHARS
 from homeassistant.core import HomeAssistant
 
-from .conftest import URL
+from .conftest import NOT_FOUND_ENVELOPE, OMNIVOICE_ENGINE, URL
 
 
 @pytest.fixture
@@ -115,7 +116,7 @@ async def test_voices_and_health(
     )
     aioclient_mock.get(f"{URL}/v1/health", json={"status": "ok"})
 
-    assert await async_get_voices(session, URL) == ["M1"]
+    assert await async_get_voices(session, URL) == {"M1": None}
     assert await async_check_health(session, URL) == {"status": "ok"}
 
 
@@ -137,3 +138,76 @@ async def test_voices_bad_answer(
     aioclient_mock.get(f"{URL}/v1/styles", **response)
     with pytest.raises(TonicError, match=error):
         await async_get_voices(session, URL)
+
+
+async def test_engine(
+    aioclient_mock: AiohttpClientMocker, session: aiohttp.ClientSession
+) -> None:
+    """The engine's limits are read, and "na" is not offered as a language."""
+    aioclient_mock.get(f"{URL}/api/engines", json=[OMNIVOICE_ENGINE])
+    engines = await async_get_engines(session, URL)
+    assert engines is not None
+    [engine] = engines
+    assert engine.name == "omnivoice"
+    assert engine.languages == ["lv", "en"]
+    assert (engine.steps_default, engine.steps_min, engine.steps_max) == (16, 8, 32)
+
+
+async def test_engine_turned_off_adds_nothing(
+    aioclient_mock: AiohttpClientMocker, session: aiohttp.ClientSession
+) -> None:
+    """An engine the server reports as off gives no languages; no key means on."""
+    off = {**OMNIVOICE_ENGINE, "name": "off", "enabled": False}
+    on = {**OMNIVOICE_ENGINE, "name": "on", "enabled": True}
+    aioclient_mock.get(f"{URL}/api/engines", json=[off, OMNIVOICE_ENGINE, on])
+    engines = await async_get_engines(session, URL)
+    assert engines is not None
+    assert [e.name for e in engines] == ["omnivoice", "on"]
+
+
+@pytest.mark.parametrize("body", [NOT_FOUND_ENVELOPE, {"detail": "Not Found"}])
+async def test_engine_of_old_server(
+    aioclient_mock: AiohttpClientMocker,
+    session: aiohttp.ClientSession,
+    body: dict[str, object],
+) -> None:
+    """A JSON 404 from tonic-studio or a plain Supertonic server means an old server."""
+    aioclient_mock.get(f"{URL}/api/engines", status=404, json=body)
+    assert await async_get_engines(session, URL) is None
+
+
+@pytest.mark.parametrize("body", ["404 page not found", "<html>Not Found</html>"])
+async def test_engine_foreign_404_is_an_error(
+    aioclient_mock: AiohttpClientMocker, session: aiohttp.ClientSession, body: str
+) -> None:
+    """A proxy's 404 page is not an old server."""
+    aioclient_mock.get(f"{URL}/api/engines", status=404, text=body)
+    with pytest.raises(TonicError):
+        await async_get_engines(session, URL)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"status": 500},
+        {"json": {"name": "x"}},
+        {"json": []},
+        {"json": [{"name": "x"}]},
+        {"text": "no json"},
+        {"json": [{**OMNIVOICE_ENGINE, "steps": {"default": 99, "min": 8, "max": 32}}]},
+        # 1e999 parses to inf, and int(inf) raises OverflowError
+        {
+            "text": '[{"name": "x", "languages": [],'
+            ' "steps": {"default": 1e999, "min": 1, "max": 2}}]'
+        },
+    ],
+)
+async def test_engine_bad_answer(
+    aioclient_mock: AiohttpClientMocker,
+    session: aiohttp.ClientSession,
+    response: dict[str, object],
+) -> None:
+    """Anything but a 404 or a complete answer is an error."""
+    aioclient_mock.get(f"{URL}/api/engines", **response)
+    with pytest.raises(TonicError):
+        await async_get_engines(session, URL)

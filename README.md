@@ -17,8 +17,8 @@
 ## Features
 
 - **Runs on your network.** No cloud account, no API key; announcements keep working when the internet does not.
-- **Several speakers per server.** Each speaker is a voice with its own name, language and speed, and its own `tts.*` entity. Voices imported on the server show up too.
-- **31 languages.** Each speaker has a default language; any call can ask for another one, or another voice.
+- **Several speakers per server.** Each speaker is a voice with its own name, language and speed, and its own `tts.*` entity. Voices imported on the server, including cloned ones, show up too.
+- **Many languages.** Supertonic speaks 31, OmniVoice more; each voice's engine decides. Each speaker has a default language; any call can ask for another one, or another voice.
 - **Answers start speaking early.** When an AI conversation agent writes a longer Assist answer, the speaker starts on the first sentence while the rest is still being written.
 - **A fallback per speaker.** If the server does not answer, another `tts.*` engine (Piper, Edge TTS, Home Assistant Cloud, ...) speaks instead, in a language matching the speaker.
 - **A fallback you notice.** While the fallback is in use you get a repair card, a "Fallback active" binary sensor and state attributes, so it never goes quiet unnoticed.
@@ -33,7 +33,7 @@ The fallback sits in the engine, not in your scripts, so `tts.speak`, Assist and
 ## Requirements
 
 - Home Assistant **2026.11** or newer.
-- A Supertonic server reachable from Home Assistant:
+- A server reachable from Home Assistant: tonic-studio (port 7788) or tonic-metal (7789). For a plain Supertonic server:
 
   ```sh
   pip install 'supertonic[serve]'
@@ -76,14 +76,16 @@ A speaker is one voice with its own settings, exposed as its own text-to-speech 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Name | voice (language), e.g. M1 (lv) | Display name of the device and entity. Left empty, it follows the voice and language, also after an edit. |
-| Voice | M1 | A built-in voice (M1-M5, F1-F5) or one imported on the server. The list is read from the server each time the dialog opens. |
+| Voice | M1 | Any voice the server offers: Supertonic built-in voices (M1-M5, F1-F5), VoXtream built-in voices (such as lv-female), OmniVoice voices, imported or cloned ones. The language must be one the voice's engine speaks. The list is read from the server each time the dialog opens; a current server names each voice ("Anna — your voice · OmniVoice", "M1 — Supertonic"), your own voices first, then built-ins by engine. An older server shows the plain ids. A voice of an engine switched off in the server gives a clear error and no fallback. |
 | Default language | your Home Assistant language, else English | Used when a call does not name one. Assist always passes the language of its pipeline. |
-| Quality | Fast (5 steps) | Fast (5), Balanced (10) or Best (20), or type any step count 1-100. This is what decides how fast a message is ready: time grows with the steps (a 14 s message took 1.6 s, 2.9 s and 5.8 s on a laptop CPU). Best sounds only slightly better than Balanced. |
-| Speed | 1.0× | 0.7-2.0. |
+| Quality | Server default | Server default (the engine of the voice decides; an old server without `/api/engines` still gets 5; a server that is unreachable while the speaker is saved gets no steps and uses its own default, 10 for tonic-studio), or Fast (5), Balanced (10) or Best (20), or type a step count within the voice's engine range (1-100 for Supertonic, 8-32 for OmniVoice, fixed 1 for VoXtream). This is what decides how fast a message is ready: time grows with the steps (a 14 s message took 1.6 s, 2.9 s and 5.8 s on a laptop CPU). Best sounds only slightly better than Balanced. |
+| Speed | 1.0× | 0.7-2.0. Not used by engines without speed control (OmniVoice, VoXtream). |
 
 ## Server
 
 **Reconfigure** (in the entry's ⋮ menu on the integration page) changes the server URL. Change it when the server moves: Home Assistant checks the new address before saving, and the speakers stay.
+
+**Timeout.** A synthesis waits 45 s. For OmniVoice and VoXtream voices a long text gets more: 2.3 s for the model load plus twice the engine's measured real-time factor (1.25 and 0.9) per second of speech at 15 characters per second, up to the 1200-character limit. Supertonic, old servers and unknown catalogs always wait 45 s.
 
 ## Fallback engine
 
@@ -160,7 +162,7 @@ python3.14 -m venv .venv
 .venv/bin/pytest --cov
 ```
 
-To release, set `version` in `manifest.json`, add a matching section to [CHANGELOG.md](CHANGELOG.md) and push a tag with the same number (for example `1.0.1`, no `v`). The release workflow checks both and publishes the GitHub release with the changelog section as notes.
+To release, set `version` in `manifest.json`, add a matching section to [CHANGELOG.md](CHANGELOG.md) and push a tag with `v` and the same number (for example `v1.0.1`). The release workflow checks both and publishes the GitHub release with the changelog section as notes.
 
 ## License
 

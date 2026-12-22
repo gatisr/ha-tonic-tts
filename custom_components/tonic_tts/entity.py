@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
-from . import TonicConfigEntry
+from . import TonicConfigEntry, live_data
 from .const import signal_fallback_changed
 
 
@@ -36,9 +36,9 @@ class TonicEntity(Entity):
     @property
     def _fallback_attributes(self) -> dict[str, Any]:
         """Fallback state of the server, for dashboards and automations."""
-        data = self._entry.runtime_data
+        data = live_data(self._entry)
         return {
-            "fallback_active": data.fallback_active,
-            "last_fallback_at": data.last_fallback_at,
-            "last_fallback_reason": data.last_fallback_reason,
+            "fallback_active": bool(data and data.fallback_active),
+            "last_fallback_at": data.last_fallback_at if data else None,
+            "last_fallback_reason": data.last_fallback_reason if data else None,
         }

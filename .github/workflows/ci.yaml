@@ -37,6 +37,12 @@ jobs:
         if: github.event_name == 'schedule'
         run: pip install --upgrade pytest-homeassistant
 
+      # Not pinned by the test package: a newer habluetooth breaks its fixtures.
+      - name: Use Home Assistant's own habluetooth version
+        run: |
+          constraints=$(python -c 'from pathlib import Path; import homeassistant; print(Path(homeassistant.__file__).with_name("package_constraints.txt"))')
+          pip install "$(grep '^habluetooth==' "$constraints")"
+
       - name: Lint
         run: ruff check --output-format=github .
 

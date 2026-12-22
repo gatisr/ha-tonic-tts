@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import TonicConfigEntry
+from . import TonicConfigEntry, live_data
 from .const import DOMAIN
 from .entity import TonicEntity
 
@@ -46,7 +46,8 @@ class TonicFallbackSensor(TonicEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Return whether the fallback engine is in use."""
-        return self._entry.runtime_data.fallback_active
+        data = live_data(self._entry)
+        return bool(data and data.fallback_active)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

@@ -8,6 +8,8 @@ DOMAIN: Final = "tonic_tts"
 CONF_VOICE: Final = "voice"
 CONF_STEPS: Final = "steps"
 CONF_SPEED: Final = "speed"
+# The engines the server last listed, kept for when it is down at setup.
+CONF_ENGINES: Final = "engines"
 
 # One config entry is one server; each speaker on it (a voice with its own
 # language and speed) is a config subentry with its own tts.* entity.
@@ -30,12 +32,17 @@ DEFAULT_SPEED: Final = 1.0
 # Quality presets offered in the speaker form; any other step count can still
 # be typed. Synthesis time grows with the steps, so 20 takes twice as long as 10.
 STEPS_PRESETS: Final = [5, 10, 20]
+# The steps choice that sends none, so the server uses its engine's own default.
+STEPS_SERVER_DEFAULT: Final = "default"
 
 # The server's own validation limits; anything outside them is a 422.
 STEPS_MIN: Final = 1
 STEPS_MAX: Final = 100
 SPEED_MIN: Final = 0.7
 SPEED_MAX: Final = 2.0
+
+# The language code Home Assistant cannot offer, which a server may list.
+UNKNOWN_LANGUAGE: Final = "na"
 
 # Languages of the Supertonic 3 model. The server also accepts "na" (unknown
 # language), which is not a language code Home Assistant can offer.
@@ -64,6 +71,16 @@ STREAM_PAUSE_SECONDS: Final = 0.3
 # aiohttp would wait 300 s; a caller waiting for an announcement gives up long
 # before that. A host that is off fails on connect, so the fallback starts soon.
 REQUEST_TIMEOUT: Final = 45
+# The engines that are slower than Supertonic get more time for a long text:
+# model load allowance + SAFETY x real-time factor x spoken seconds, never
+# below REQUEST_TIMEOUT. Measured worst cases (tonic-metal real-model
+# runs): OmniVoice RTF 0.81 at 16 steps and up to 1.24 for a short text,
+# worker load ~2.3 s; VoXtream's first (warm-up) synthesis RTF 0.9. Other
+# engines, old servers and unknown catalogs keep REQUEST_TIMEOUT.
+ENGINE_RTF: Final = {"omnivoice": 1.25, "voxtream": 0.9}
+ENGINE_LOAD_SECONDS: Final = 2.3
+TIMEOUT_SAFETY: Final = 2
+SPEECH_CHARS_PER_SECOND: Final = 15
 HEALTH_TIMEOUT: Final = 10
 CONNECT_TIMEOUT: Final = 5
 
@@ -91,3 +108,22 @@ def fallback_issue_id(entry_id: str) -> str:
 def signal_fallback_changed(entry_id: str) -> str:
     """Dispatcher signal sent when an entry's fallback state changes."""
     return f"{DOMAIN}_fallback_changed_{entry_id}"
+
+
+# Labels and engine names come from the server: strings only, cut to this.
+MAX_LABEL_CHARS: Final = 60
+# Longest voice name kept from the server (tonic-studio: ids ≤ 40, style names ≤ 64); longer ones are dropped.
+MAX_VOICE_CHARS: Final = 64
+# Longest language code accepted from the server ("zh-Hant-TW" is 10).
+MAX_LANGUAGE_CODE_CHARS: Final = 16
+# Voice kinds the server reports that are the user's own, listed first.
+OWN_KINDS: Final = ("cloned", "custom")
+KIND_BUILTIN: Final = "builtin"
+# Engine names for servers that do not send a display name.
+ENGINE_DISPLAY: Final = {
+    "supertonic": "Supertonic",
+    "omnivoice": "OmniVoice",
+    "voxtream": "VoXtream",
+}
+# 400 code of a request for a voice whose engine the user switched off.
+ERROR_ENGINE_DISABLED: Final = "engine_disabled"

@@ -33,10 +33,10 @@
         },
         "data_description": {
           "name": "Runātāja nosaukums Home Assistant, piemēram, Diktors. Atstājiet tukšu, lai lietotu balsi un valodu, piemēram, M1 (lv).",
-          "voice": "Iebūvēta balss (M1-M5, F1-F5) vai serverī importēta.",
+          "voice": "Balss no servera.",
           "language": "Tiek lietota, ja izsaukumā valoda nav norādīta. Assist vienmēr nodod sava balss asistenta valodu.",
-          "steps": "Labāka kvalitāte prasa ilgāku laiku. Varat ierakstīt arī soļu skaitu, 1-100.",
-          "speed": "1.0× ir parasts ātrums."
+          "steps": "Labāka kvalitāte prasa ilgāku laiku. Varat ierakstīt arī soļu skaitu servera atbalstītajā diapazonā.",
+          "speed": "1.0× ir parasts ātrums. Netiek izmantots dzinējiem bez ātruma regulēšanas (OmniVoice, VoXtream)."
         },
         "sections": {
           "fallback": {
@@ -97,7 +97,9 @@
       "cannot_connect": "Neizdevās sasniegt serveri. Pārbaudiet adresi un vai serveris darbojas.",
       "fallback_not_found": "Šis dzinējs pašlaik nav ielādēts. Ieslēdziet vai pārlādējiet to, vai arī izvēlieties citu.",
       "already_configured": "Šo serveri jau lieto cits ieraksts.",
-      "voice_required": "Norādiet balsi."
+      "voice_required": "Norādiet balsi.",
+      "language_not_supported": "Šīs balss dzinējs šo valodu nerunā.",
+      "steps_out_of_range": "Soļu skaits ārpus šīs balss dzinēja diapazona."
     },
     "abort": {
       "already_configured": "Šis serveris jau ir pievienots. Pievienojiet tam runātājus integrācijas lapā.",
@@ -125,10 +127,10 @@
           },
           "data_description": {
             "name": "Runātāja nosaukums Home Assistant, piemēram, Diktors. Atstājiet tukšu, lai lietotu balsi un valodu, piemēram, M1 (lv).",
-            "voice": "Iebūvēta balss (M1-M5, F1-F5) vai serverī importēta.",
+            "voice": "Balss no servera.",
             "language": "Tiek lietota, ja izsaukumā valoda nav norādīta. Assist vienmēr nodod sava balss asistenta valodu.",
-            "steps": "Labāka kvalitāte prasa ilgāku laiku. Varat ierakstīt arī soļu skaitu, 1-100.",
-            "speed": "1.0× ir parasts ātrums."
+            "steps": "Labāka kvalitāte prasa ilgāku laiku. Varat ierakstīt arī soļu skaitu servera atbalstītajā diapazonā.",
+            "speed": "1.0× ir parasts ātrums. Netiek izmantots dzinējiem bez ātruma regulēšanas (OmniVoice, VoXtream)."
           },
           "sections": {
             "fallback": {
@@ -192,7 +194,9 @@
       },
       "error": {
         "fallback_not_found": "Šis dzinējs pašlaik nav ielādēts. Ieslēdziet vai pārlādējiet to, vai arī izvēlieties citu.",
-        "voice_required": "Norādiet balsi."
+        "voice_required": "Norādiet balsi.",
+        "language_not_supported": "Šīs balss dzinējs šo valodu nerunā.",
+        "steps_out_of_range": "Soļu skaits ārpus šīs balss dzinēja diapazona."
       }
     }
   },
@@ -216,10 +220,16 @@
   "selector": {
     "steps": {
       "options": {
+        "default": "Servera noklusējums",
         "5": "Ātrā (5 soļi)",
         "10": "Līdzsvarotā (10 soļi)",
         "20": "Labākā (20 soļi)"
       }
+    }
+  },
+  "exceptions": {
+    "engine_disabled": {
+      "message": "Šīs balss dzinējs serverī ir izslēgts. Ieslēdziet to Tonic Studio vai izvēlieties citu balsi."
     }
   }
 }
